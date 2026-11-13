@@ -5,6 +5,8 @@
 
 package com.liferay.cdn.purge;
 
+import com.liferay.portal.kernel.model.BaseModel;
+
 import org.osgi.annotation.versioning.ProviderType;
 
 /**
@@ -14,6 +16,8 @@ import org.osgi.annotation.versioning.ProviderType;
 public interface CDNPurgeManager {
 
 	public boolean isEnabled(long companyId);
+
+	public void purge(BaseModel<?> baseModel);
 
 	public void purge(long companyId, CDNPurgeRequest cdnPurgeRequest);
 

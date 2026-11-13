@@ -5,6 +5,7 @@
 
 package com.liferay.cdn.cache.tag;
 
+import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.Layout;
 
 import java.util.Set;
@@ -30,5 +31,7 @@ public interface CDNCacheTagBuilder {
 		long companyId, String className, long classPK);
 
 	public String getOverflowCacheTag(long companyId, long groupId);
+
+	public Set<String> getPurgeCacheTags(BaseModel<?> baseModel);
 
 }
