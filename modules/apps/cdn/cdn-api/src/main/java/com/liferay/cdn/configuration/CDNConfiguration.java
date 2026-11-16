@@ -187,6 +187,12 @@ public interface CDNConfiguration {
 	public String urlPurgeMethod();
 
 	@Meta.AD(
+		deflt = "false", description = "cdn-url-purge-only-help",
+		name = "url-purge-only", required = false
+	)
+	public boolean urlPurgeOnly();
+
+	@Meta.AD(
 		deflt = "", description = "cdn-url-purge-per-url-help",
 		name = "url-purge-per-url",
 		optionLabels = {"use-template-value", "yes", "no"},
