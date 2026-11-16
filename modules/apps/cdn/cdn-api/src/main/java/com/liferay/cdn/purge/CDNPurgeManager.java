@@ -19,6 +19,8 @@ public interface CDNPurgeManager {
 
 	public void purge(BaseModel<?> baseModel);
 
+	public void purge(BaseModel<?> originalBaseModel, BaseModel<?> baseModel);
+
 	public void purge(long companyId, CDNPurgeRequest cdnPurgeRequest);
 
 }

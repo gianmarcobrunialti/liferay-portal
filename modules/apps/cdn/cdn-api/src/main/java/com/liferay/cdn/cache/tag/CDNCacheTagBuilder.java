@@ -34,4 +34,7 @@ public interface CDNCacheTagBuilder {
 
 	public Set<String> getPurgeCacheTags(BaseModel<?> baseModel);
 
+	public Set<String> getPurgeCacheTags(
+		BaseModel<?> originalBaseModel, BaseModel<?> baseModel);
+
 }
