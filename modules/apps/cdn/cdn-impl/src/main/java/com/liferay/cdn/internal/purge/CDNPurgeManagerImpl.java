@@ -34,6 +34,7 @@ import com.liferay.portal.kernel.messaging.MessageBus;
 import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.ShardedModel;
+import com.liferay.portal.kernel.model.VirtualHost;
 import com.liferay.portal.kernel.model.change.tracking.CTModel;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.GroupLocalService;
@@ -283,9 +284,18 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			}
 		}
 
-		ShardedModel shardedModel = (ShardedModel)baseModel;
+		long companyId = 0;
 
-		long companyId = shardedModel.getCompanyId();
+		if (baseModel instanceof VirtualHost) {
+			VirtualHost virtualHost = (VirtualHost)baseModel;
+
+			companyId = virtualHost.getCompanyId();
+		}
+		else {
+			ShardedModel shardedModel = (ShardedModel)baseModel;
+
+			companyId = shardedModel.getCompanyId();
+		}
 
 		try {
 			ConfiguredCDNTemplate configuredCDNTemplate =
@@ -310,13 +320,15 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 			if (_isURLPurge(configuredCDNTemplate)) {
 				for (BaseModel<?> urlBaseModel : urlBaseModels) {
-					if (!(urlBaseModel instanceof Layout)) {
-						continue;
+					if (urlBaseModel instanceof Layout) {
+						builder.urls(
+							_cdnPurgeURLResolver.getLayoutURLs(
+								(Layout)urlBaseModel));
 					}
-
-					builder.urls(
-						_cdnPurgeURLResolver.getLayoutURLs(
-							(Layout)urlBaseModel));
+					else if (urlBaseModel instanceof VirtualHost) {
+						_purgeVirtualHostURLs(
+							companyId, (VirtualHost)urlBaseModel);
+					}
 				}
 			}
 
@@ -330,6 +342,41 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 					baseModel.getPrimaryKeyObj()),
 				exception);
 		}
+	}
+
+	private void _purgeVirtualHostURLs(
+		long companyId, VirtualHost virtualHost) {
+
+		TransactionCallbackUtil.registerCommitCallback(
+			() -> {
+				_scheduledExecutorService.execute(
+					() -> {
+						try {
+							purge(
+								companyId,
+								CDNPurgeRequest.builder(
+								).urls(
+									_cdnPurgeURLResolver.getVirtualHostURLs(
+										virtualHost.getLayoutSetId(),
+										virtualHost.getHostname())
+								).build());
+						}
+						catch (Exception exception) {
+							_log.error(
+								"Unable to purge the URLs of virtual host " +
+									virtualHost.getHostname(),
+								exception);
+						}
+						finally {
+							ThreadLocalCacheManager.clearAll(Lifecycle.REQUEST);
+
+							CentralizedThreadLocal.
+								clearShortLivedCentralizedThreadLocals();
+						}
+					});
+
+				return null;
+			});
 	}
 
 	private static final Log _log = LogFactoryUtil.getLog(

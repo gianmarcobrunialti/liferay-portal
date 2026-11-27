@@ -135,6 +135,27 @@ public class CDNPurgeURLResolver {
 		).build();
 	}
 
+	public Set<String> getVirtualHostURLs(long layoutSetId, String hostname) {
+		LayoutSet layoutSet = _layoutSetLocalService.fetchLayoutSet(
+			layoutSetId);
+
+		if ((layoutSet == null) || layoutSet.isPrivateLayout()) {
+			return Collections.emptySet();
+		}
+
+		Map<String, String> virtualHostnames = layoutSet.getVirtualHostnames();
+
+		if (virtualHostnames.containsKey(hostname)) {
+			return Collections.emptySet();
+		}
+
+		URLCollector urlCollector = new URLCollector(layoutSet.getCompanyId());
+
+		urlCollector.addVirtualHostURLs(layoutSet.getGroupId(), hostname);
+
+		return urlCollector.getURLs();
+	}
+
 	private static final int _MAX_GROUPS = 100;
 
 	private static final int _MAX_LAYOUTS = 500;
@@ -288,6 +309,25 @@ public class CDNPurgeURLResolver {
 			}
 
 			return false;
+		}
+
+		public void addVirtualHostURLs(long groupId, String hostname) {
+			Site site = _getSite(groupId);
+
+			if (site == null) {
+				return;
+			}
+
+			_sites.put(
+				groupId,
+				new Site(
+					null, site._homePlid, site._locales,
+					Collections.singletonList(
+						new String[] {
+							_getPortalURL(hostname), StringPool.BLANK
+						})));
+
+			_addGroupURLs(groupId, false);
 		}
 
 		public Set<String> getURLs() {
