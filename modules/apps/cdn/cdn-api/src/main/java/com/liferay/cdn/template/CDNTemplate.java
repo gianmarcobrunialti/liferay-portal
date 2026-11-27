@@ -12,6 +12,8 @@ import java.util.Locale;
  */
 public interface CDNTemplate {
 
+	public String getCDNCacheControlHeaderName();
+
 	public int getCacheTagHeaderMaxBytes();
 
 	public String getCacheTagHeaderName();

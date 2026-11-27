@@ -22,6 +22,11 @@ import org.osgi.service.component.annotations.Reference;
 public class FastlyCDNTemplate implements CDNTemplate {
 
 	@Override
+	public String getCDNCacheControlHeaderName() {
+		return "Surrogate-Control";
+	}
+
+	@Override
 	public int getCacheTagHeaderMaxBytes() {
 		return 14336;
 	}

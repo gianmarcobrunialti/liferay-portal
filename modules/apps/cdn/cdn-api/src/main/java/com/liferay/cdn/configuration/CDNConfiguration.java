@@ -41,6 +41,18 @@ public interface CDNConfiguration {
 	public String cacheTagNamespace();
 
 	@Meta.AD(
+		description = "cdn-cache-control-header-name-help",
+		name = "cdn-cache-control-header-name", required = false
+	)
+	public String cdnCacheControlHeaderName();
+
+	@Meta.AD(
+		deflt = "300", description = "cdn-cache-control-max-age-help",
+		name = "cdn-cache-control-max-age", required = false
+	)
+	public int cdnCacheControlMaxAge();
+
+	@Meta.AD(
 		deflt = "2000", description = "cdn-coalesce-window-ms-help",
 		name = "coalesce-window-ms", required = false
 	)
