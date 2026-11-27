@@ -21,14 +21,18 @@ import com.liferay.portal.kernel.dao.orm.Property;
 import com.liferay.portal.kernel.dao.orm.PropertyFactoryUtil;
 import com.liferay.portal.kernel.layout.LayoutResponseHeaderContributor;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.servlet.HttpHeaders;
 import com.liferay.portal.kernel.servlet.HttpMethods;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.SetUtil;
+import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,15 +78,19 @@ public class CDNLayoutResponseHeaderContributor
 		CDNConfiguration cdnConfiguration =
 			_cdnTemplateRegistry.getCDNConfiguration(companyId);
 
-		if (!cdnConfiguration.emitCacheTags()) {
-			return;
-		}
-
 		ConfiguredCDNTemplate configuredCDNTemplate =
 			_cdnTemplateRegistry.getConfiguredCDNTemplate(
 				companyId, cdnConfiguration);
 
 		if (configuredCDNTemplate == null) {
+			return;
+		}
+
+		_setCDNCacheControlHeader(
+			cdnConfiguration, configuredCDNTemplate, httpServletRequest,
+			httpServletResponse, themeDisplay);
+
+		if (!cdnConfiguration.emitCacheTags()) {
 			return;
 		}
 
@@ -158,6 +166,54 @@ public class CDNLayoutResponseHeaderContributor
 		}
 
 		return modelCacheTags;
+	}
+
+	private boolean _isShareable(
+		HttpServletRequest httpServletRequest,
+		HttpServletResponse httpServletResponse, ThemeDisplay themeDisplay) {
+
+		if ((httpServletResponse.getStatus() != HttpServletResponse.SC_OK) ||
+			httpServletResponse.containsHeader(HttpHeaders.SET_COOKIE)) {
+
+			return false;
+		}
+
+		HttpSession httpSession = httpServletRequest.getSession(false);
+
+		if ((httpSession != null) && httpSession.isNew()) {
+			return false;
+		}
+
+		String languageId = themeDisplay.getI18nLanguageId();
+
+		if (Validator.isNull(languageId)) {
+			languageId = LocaleUtil.toLanguageId(
+				themeDisplay.getSiteDefaultLocale());
+		}
+
+		return Objects.equals(themeDisplay.getLanguageId(), languageId);
+	}
+
+	private void _setCDNCacheControlHeader(
+		CDNConfiguration cdnConfiguration,
+		ConfiguredCDNTemplate configuredCDNTemplate,
+		HttpServletRequest httpServletRequest,
+		HttpServletResponse httpServletResponse, ThemeDisplay themeDisplay) {
+
+		String cdnCacheControlHeaderName =
+			configuredCDNTemplate.getCDNCacheControlHeaderName();
+
+		if (Validator.isNull(cdnCacheControlHeaderName) ||
+			(cdnConfiguration.cdnCacheControlMaxAge() <= 0) ||
+			!_isShareable(
+				httpServletRequest, httpServletResponse, themeDisplay)) {
+
+			return;
+		}
+
+		httpServletResponse.setHeader(
+			cdnCacheControlHeaderName,
+			"max-age=" + cdnConfiguration.cdnCacheControlMaxAge());
 	}
 
 	@Reference
