@@ -11,6 +11,7 @@ import com.liferay.portal.kernel.log.LogFactoryUtil;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -59,11 +60,13 @@ public class CDNPurgeCoalescer {
 				builder.purgeAll(true);
 			}
 
-			builder.tags(
-				cdnPurgeRequest.getTags()
-			).urls(
-				cdnPurgeRequest.getURLs()
-			);
+			Map<Long, Set<String>> groupTags = cdnPurgeRequest.getGroupTags();
+
+			for (Map.Entry<Long, Set<String>> entry : groupTags.entrySet()) {
+				builder.tags(entry.getKey(), entry.getValue());
+			}
+
+			builder.urls(cdnPurgeRequest.getURLs());
 		}
 	}
 
