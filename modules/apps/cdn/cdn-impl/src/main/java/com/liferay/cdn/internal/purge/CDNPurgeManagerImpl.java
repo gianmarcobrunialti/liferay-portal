@@ -37,6 +37,7 @@ import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.GroupedModel;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.model.LayoutSet;
 import com.liferay.portal.kernel.model.ShardedModel;
 import com.liferay.portal.kernel.model.change.tracking.CTModel;
 import com.liferay.portal.kernel.service.CompanyLocalService;
@@ -287,6 +288,29 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		return groupedModel.getGroupId();
 	}
 
+	private boolean _isStagingGroup(BaseModel<?> baseModel) {
+		long groupId = 0;
+
+		if (baseModel instanceof GroupedModel) {
+			GroupedModel groupedModel = (GroupedModel)baseModel;
+
+			groupId = groupedModel.getGroupId();
+		}
+		else if (baseModel instanceof LayoutSet) {
+			LayoutSet layoutSet = (LayoutSet)baseModel;
+
+			groupId = layoutSet.getGroupId();
+		}
+
+		Group group = _groupLocalService.fetchGroup(groupId);
+
+		if ((group != null) && group.isStagingGroup()) {
+			return true;
+		}
+
+		return false;
+	}
+
 	private boolean _isURLPurge(ConfiguredCDNTemplate configuredCDNTemplate) {
 		if ((configuredCDNTemplate.getTagPurgeCDNHTTPRequestTemplate() ==
 				null) &&
@@ -328,7 +352,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 					companyId,
 					_cdnTemplateRegistry.getCDNConfiguration(companyId));
 
-			if (configuredCDNTemplate == null) {
+			if ((configuredCDNTemplate == null) || _isStagingGroup(baseModel)) {
 				return;
 			}
 
