@@ -211,6 +211,11 @@ public class CDNCacheTagBuilderImpl implements CDNCacheTagBuilder {
 		if (baseModel instanceof VirtualHost) {
 			VirtualHost virtualHost = (VirtualHost)baseModel;
 
+			if (virtualHost.getLayoutSetId() == 0) {
+				return Collections.singleton(
+					getCompanyCacheTag(virtualHost.getCompanyId()));
+			}
+
 			LayoutSet layoutSet = _layoutSetLocalService.fetchLayoutSet(
 				virtualHost.getLayoutSetId());
 

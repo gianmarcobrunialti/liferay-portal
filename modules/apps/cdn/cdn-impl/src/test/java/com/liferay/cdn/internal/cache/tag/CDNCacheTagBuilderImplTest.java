@@ -699,10 +699,20 @@ public class CDNCacheTagBuilderImplTest {
 			SetUtil.fromArray("ns-s20"),
 			_cdnCacheTagBuilderImpl.getPurgeCacheTags(null, virtualHost));
 
+		VirtualHost companyVirtualHost = _mockVirtualHost(
+			0L, "www.example.com", "en_US");
+
+		Mockito.when(
+			companyVirtualHost.getCompanyId()
+		).thenReturn(
+			1L
+		);
+
 		Assert.assertEquals(
-			Collections.emptySet(),
+			SetUtil.fromArray("ns-c1"),
 			_cdnCacheTagBuilderImpl.getPurgeCacheTags(
-				null, _mockVirtualHost(0L, "www.example.com", "en_US")));
+				null, companyVirtualHost));
+
 		Assert.assertEquals(
 			Collections.emptySet(),
 			_cdnCacheTagBuilderImpl.getPurgeCacheTags(
