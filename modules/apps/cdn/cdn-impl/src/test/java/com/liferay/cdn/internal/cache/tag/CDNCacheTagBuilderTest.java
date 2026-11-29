@@ -5,6 +5,8 @@
 
 package com.liferay.cdn.internal.cache.tag;
 
+import com.liferay.object.constants.ObjectDefinitionConstants;
+import com.liferay.object.model.ObjectDefinition;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
@@ -61,6 +63,29 @@ public class CDNCacheTagBuilderTest {
 				StringBundler.concat(
 					cacheTagNamespace, "l", groupId, "-", classNameId),
 				cacheTagNamespace + "x" + groupId),
+			new ArrayList<>(cdnCacheTagBuilder.build()));
+	}
+
+	@Test
+	public void testBuildWithObjectDefinitionClassName() {
+		String cacheTagNamespace = RandomTestUtil.randomString();
+
+		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
+			cacheTagNamespace);
+
+		cdnCacheTagBuilder.add(
+			ObjectDefinition.class.getName(), RandomTestUtil.randomLong());
+
+		long objectEntryId = RandomTestUtil.randomLong();
+
+		cdnCacheTagBuilder.add(
+			ObjectDefinitionConstants.
+				CLASS_NAME_PREFIX_CUSTOM_OBJECT_DEFINITION +
+					RandomTestUtil.randomString(),
+			objectEntryId);
+
+		Assert.assertEquals(
+			Arrays.asList(cacheTagNamespace + "o" + objectEntryId),
 			new ArrayList<>(cdnCacheTagBuilder.build()));
 	}
 

@@ -1163,6 +1163,47 @@ public class CDNLayoutResponseHeaderContributorTest {
 	}
 
 	@Test
+	public void testContributeObjectEntryCacheTags() throws Exception {
+		_mockCacheControlMaxAge();
+
+		String className =
+			ObjectDefinitionConstants.
+				CLASS_NAME_PREFIX_CUSTOM_OBJECT_DEFINITION +
+					RandomTestUtil.randomString();
+		long classNameId = RandomTestUtil.randomLong();
+
+		Mockito.when(
+			_portal.getClassNameId(className)
+		).thenReturn(
+			classNameId
+		);
+
+		long objectEntryId = RandomTestUtil.randomLong();
+
+		_mockHttpServletRequest.setAttribute(
+			WebKeys.LINKED_ASSET_ENTRY_IDS,
+			SetUtil.fromArray(_mockAssetEntry(className, objectEntryId)));
+
+		_mockLayoutStructure(
+			JSONUtil.put(
+				"items",
+				JSONUtil.put(
+					RandomTestUtil.randomString(),
+					_getCollectionJSONObject(
+						RandomTestUtil.randomLong(), className))),
+			_PLID);
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				_getCacheTag("c", _COMPANY_ID),
+				_getCacheTag("l", 0, classNameId),
+				_getCacheTag("l", _GROUP_ID, classNameId),
+				_getCacheTag("o", objectEntryId), _getCacheTag("p", _PLID),
+				_getCacheTag("s", _GROUP_ID)),
+			_getCacheTags());
+	}
+
+	@Test
 	public void testContributeWithPrivateOrDraftLayout() throws Exception {
 		Mockito.when(
 			_layout.isPrivateLayout()
