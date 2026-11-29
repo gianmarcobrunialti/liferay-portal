@@ -27,6 +27,8 @@ public interface CDNTemplate {
 
 	public int getMaxCacheTagsPerRequest();
 
+	public int getMaxURLsPerRequest();
+
 	public String getName(Locale locale);
 
 	public int purgeAll(
@@ -36,6 +38,11 @@ public interface CDNTemplate {
 	public int purgeCacheTags(
 			Collection<String> cacheTags, CDNConfiguration cdnConfiguration,
 			String credential, boolean soft)
+		throws Exception;
+
+	public int purgeURLs(
+			CDNConfiguration cdnConfiguration, String credential, boolean soft,
+			Collection<String> urls)
 		throws Exception;
 
 }

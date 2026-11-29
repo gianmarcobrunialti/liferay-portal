@@ -59,6 +59,11 @@ public class CustomCDNTemplate implements CDNTemplate {
 	}
 
 	@Override
+	public int getMaxURLsPerRequest() {
+		return _MAX_URLS_PER_REQUEST;
+	}
+
+	@Override
 	public String getName(Locale locale) {
 		return _language.get(locale, "custom");
 	}
@@ -69,7 +74,8 @@ public class CustomCDNTemplate implements CDNTemplate {
 		throws Exception {
 
 		return _purge(
-			Collections.emptyList(), cdnConfiguration, credential, true, soft);
+			Collections.emptyList(), cdnConfiguration, credential, true, soft,
+			Collections.emptyList());
 	}
 
 	@Override
@@ -78,12 +84,26 @@ public class CustomCDNTemplate implements CDNTemplate {
 			String credential, boolean soft)
 		throws Exception {
 
-		return _purge(cacheTags, cdnConfiguration, credential, false, soft);
+		return _purge(
+			cacheTags, cdnConfiguration, credential, false, soft,
+			Collections.emptyList());
+	}
+
+	@Override
+	public int purgeURLs(
+			CDNConfiguration cdnConfiguration, String credential, boolean soft,
+			Collection<String> urls)
+		throws Exception {
+
+		return _purge(
+			Collections.emptyList(), cdnConfiguration, credential, false, soft,
+			urls);
 	}
 
 	private int _purge(
 			Collection<String> cacheTags, CDNConfiguration cdnConfiguration,
-			String credential, boolean purgeAll, boolean soft)
+			String credential, boolean purgeAll, boolean soft,
+			Collection<String> urls)
 		throws Exception {
 
 		Http.Options options = new Http.Options();
@@ -100,6 +120,8 @@ public class CustomCDNTemplate implements CDNTemplate {
 				"soft", soft
 			).put(
 				"tags", JSONUtil.putAll(cacheTags.toArray())
+			).put(
+				"urls", JSONUtil.putAll(urls.toArray())
 			).toString(),
 			ContentTypes.APPLICATION_JSON, StringPool.UTF8);
 		options.setLocation(cdnConfiguration.endpoint());
@@ -115,6 +137,8 @@ public class CustomCDNTemplate implements CDNTemplate {
 	private static final int _CACHE_TAG_HEADER_MAX_BYTES = 16384;
 
 	private static final int _MAX_CACHE_TAGS_PER_REQUEST = 256;
+
+	private static final int _MAX_URLS_PER_REQUEST = 256;
 
 	@Reference
 	private Http _http;

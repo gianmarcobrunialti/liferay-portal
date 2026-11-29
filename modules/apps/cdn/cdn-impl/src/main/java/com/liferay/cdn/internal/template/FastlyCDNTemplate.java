@@ -10,6 +10,7 @@ import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.util.Http;
+import com.liferay.portal.kernel.util.HttpComponentsUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 
@@ -56,6 +57,11 @@ public class FastlyCDNTemplate implements CDNTemplate {
 	}
 
 	@Override
+	public int getMaxURLsPerRequest() {
+		return _MAX_URLS_PER_REQUEST;
+	}
+
+	@Override
 	public String getName(Locale locale) {
 		return "Fastly";
 	}
@@ -65,7 +71,10 @@ public class FastlyCDNTemplate implements CDNTemplate {
 			CDNConfiguration cdnConfiguration, String credential, boolean soft)
 		throws Exception {
 
-		return _purge(_getOptions(cdnConfiguration, credential, "/purge_all"));
+		return _purge(
+			_getOptions(
+				cdnConfiguration, credential,
+				_getServicePath(cdnConfiguration, "/purge_all"), false));
 	}
 
 	@Override
@@ -75,25 +84,48 @@ public class FastlyCDNTemplate implements CDNTemplate {
 		throws Exception {
 
 		Http.Options options = _getOptions(
-			cdnConfiguration, credential, "/purge");
+			cdnConfiguration, credential,
+			_getServicePath(cdnConfiguration, "/purge"), soft);
 
 		options.addHeader(
 			getCacheTagHeaderName(),
 			StringUtil.merge(cacheTags, getCacheTagHeaderSeparator()));
 
-		if (soft) {
-			options.addHeader("Fastly-Soft-Purge", "1");
-		}
-
 		return _purge(options);
 	}
 
+	@Override
+	public int purgeURLs(
+			CDNConfiguration cdnConfiguration, String credential, boolean soft,
+			Collection<String> urls)
+		throws Exception {
+
+		int status = 0;
+
+		for (String url : urls) {
+			status = Math.max(
+				status,
+				_purge(
+					_getOptions(
+						cdnConfiguration, credential,
+						"/purge/" + HttpComponentsUtil.removeProtocol(url),
+						soft)));
+		}
+
+		return status;
+	}
+
 	private Http.Options _getOptions(
-		CDNConfiguration cdnConfiguration, String credential, String path) {
+		CDNConfiguration cdnConfiguration, String credential, String path,
+		boolean soft) {
 
 		Http.Options options = new Http.Options();
 
 		options.addHeader("Fastly-Key", credential);
+
+		if (soft) {
+			options.addHeader("Fastly-Soft-Purge", "1");
+		}
 
 		String endpoint = cdnConfiguration.endpoint();
 
@@ -101,12 +133,17 @@ public class FastlyCDNTemplate implements CDNTemplate {
 			endpoint = "https://api.fastly.com";
 		}
 
-		options.setLocation(
-			StringBundler.concat(
-				endpoint, "/service/", cdnConfiguration.serviceId(), path));
+		options.setLocation(endpoint + path);
 		options.setPost(true);
 
 		return options;
+	}
+
+	private String _getServicePath(
+		CDNConfiguration cdnConfiguration, String path) {
+
+		return StringBundler.concat(
+			"/service/", cdnConfiguration.serviceId(), path);
 	}
 
 	private int _purge(Http.Options options) throws Exception {
@@ -120,6 +157,8 @@ public class FastlyCDNTemplate implements CDNTemplate {
 	private static final int _CACHE_TAG_HEADER_MAX_BYTES = 16384;
 
 	private static final int _MAX_CACHE_TAGS_PER_REQUEST = 256;
+
+	private static final int _MAX_URLS_PER_REQUEST = 1;
 
 	@Reference
 	private Http _http;

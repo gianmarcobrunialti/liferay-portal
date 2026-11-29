@@ -111,6 +111,21 @@ public class CloudflareCDNTemplateTest {
 				endpoint, "/client/v4/zones/", _SERVICE_ID, "/purge_cache"));
 	}
 
+	@Test
+	public void testPurgeURLs() throws Exception {
+		Assert.assertEquals(
+			_STATUS,
+			_cloudflareCDNTemplate.purgeURLs(
+				_cdnConfiguration, _CREDENTIAL, true,
+				Arrays.asList("https://a", "https://b")));
+
+		_assertOptions(
+			"{\"files\":[\"https://a\",\"https://b\"]}",
+			StringBundler.concat(
+				"https://api.cloudflare.com/client/v4/zones/", _SERVICE_ID,
+				"/purge_cache"));
+	}
+
 	private void _assertOptions(String content, String location) {
 		Assert.assertEquals(
 			"Bearer " + _CREDENTIAL, _options.getHeader("Authorization"));

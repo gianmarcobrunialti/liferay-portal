@@ -59,6 +59,11 @@ public class CloudflareCDNTemplate implements CDNTemplate {
 	}
 
 	@Override
+	public int getMaxURLsPerRequest() {
+		return _MAX_URLS_PER_REQUEST;
+	}
+
+	@Override
 	public String getName(Locale locale) {
 		return "Cloudflare";
 	}
@@ -82,6 +87,17 @@ public class CloudflareCDNTemplate implements CDNTemplate {
 		return _purge(
 			cdnConfiguration, credential,
 			JSONUtil.put("tags", JSONUtil.putAll(cacheTags.toArray())));
+	}
+
+	@Override
+	public int purgeURLs(
+			CDNConfiguration cdnConfiguration, String credential, boolean soft,
+			Collection<String> urls)
+		throws Exception {
+
+		return _purge(
+			cdnConfiguration, credential,
+			JSONUtil.put("files", JSONUtil.putAll(urls.toArray())));
 	}
 
 	private int _purge(
@@ -117,6 +133,8 @@ public class CloudflareCDNTemplate implements CDNTemplate {
 	private static final int _CACHE_TAG_HEADER_MAX_BYTES = 16384;
 
 	private static final int _MAX_CACHE_TAGS_PER_REQUEST = 100;
+
+	private static final int _MAX_URLS_PER_REQUEST = 100;
 
 	@Reference
 	private Http _http;

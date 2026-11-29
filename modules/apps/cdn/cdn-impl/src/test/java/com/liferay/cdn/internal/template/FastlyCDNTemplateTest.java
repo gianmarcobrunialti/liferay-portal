@@ -105,6 +105,20 @@ public class FastlyCDNTemplateTest {
 		Assert.assertNull(_options.getHeader("Fastly-Soft-Purge"));
 	}
 
+	@Test
+	public void testPurgeURLs() throws Exception {
+		Assert.assertEquals(
+			_STATUS,
+			_fastlyCDNTemplate.purgeURLs(
+				_cdnConfiguration, _CREDENTIAL, true,
+				Arrays.asList("https://www.example.com/a")));
+
+		_assertOptions("https://api.fastly.com/purge/www.example.com/a");
+
+		Assert.assertEquals("1", _options.getHeader("Fastly-Soft-Purge"));
+		Assert.assertNull(_options.getHeader("Surrogate-Key"));
+	}
+
 	private void _assertOptions(String location) {
 		Assert.assertEquals(_CREDENTIAL, _options.getHeader("Fastly-Key"));
 		Assert.assertEquals(location, _options.getLocation());

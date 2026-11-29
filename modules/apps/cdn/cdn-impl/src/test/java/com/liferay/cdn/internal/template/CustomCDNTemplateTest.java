@@ -108,6 +108,25 @@ public class CustomCDNTemplateTest {
 		Assert.assertTrue(jsonObject.getBoolean("soft"));
 		Assert.assertEquals(
 			"[\"a\",\"b\"]", String.valueOf(jsonObject.get("tags")));
+		Assert.assertEquals("[]", String.valueOf(jsonObject.get("urls")));
+	}
+
+	@Test
+	public void testPurgeURLs() throws Exception {
+		Assert.assertEquals(
+			_STATUS,
+			_customCDNTemplate.purgeURLs(
+				_cdnConfiguration, null, false,
+				Arrays.asList("https://a", "https://b")));
+
+		JSONObject jsonObject = _assertOptions();
+
+		Assert.assertFalse(jsonObject.getBoolean("purgeAll"));
+		Assert.assertFalse(jsonObject.getBoolean("soft"));
+		Assert.assertEquals("[]", String.valueOf(jsonObject.get("tags")));
+		Assert.assertEquals(
+			"[\"https://a\",\"https://b\"]",
+			String.valueOf(jsonObject.get("urls")));
 	}
 
 	private JSONObject _assertOptions() throws Exception {
