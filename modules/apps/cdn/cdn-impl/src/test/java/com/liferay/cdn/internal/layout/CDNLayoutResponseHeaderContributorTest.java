@@ -22,6 +22,7 @@ import com.liferay.dynamic.data.mapping.constants.DDMPortletKeys;
 import com.liferay.fragment.model.FragmentEntryLink;
 import com.liferay.fragment.service.FragmentEntryLinkLocalService;
 import com.liferay.item.selector.criteria.InfoListItemSelectorReturnType;
+import com.liferay.journal.model.JournalArticle;
 import com.liferay.layout.display.page.LayoutDisplayPageObjectProvider;
 import com.liferay.layout.display.page.constants.LayoutDisplayPageWebKeys;
 import com.liferay.layout.model.LayoutClassedModelUsage;
@@ -1160,6 +1161,56 @@ public class CDNLayoutResponseHeaderContributorTest {
 		cacheTags.add(_getCacheTag("s", mappedGroupId));
 
 		Assert.assertEquals(cacheTags, _getCacheTags());
+	}
+
+	@Test
+	public void testContributeJournalArticleCacheTags() throws Exception {
+		_mockCacheControlMaxAge();
+
+		long journalArticleClassNameId = RandomTestUtil.randomLong();
+
+		Mockito.when(
+			_portal.fetchClassName(journalArticleClassNameId)
+		).thenReturn(
+			JournalArticle.class.getName()
+		);
+
+		long displayPageResourcePrimKey = RandomTestUtil.randomLong();
+
+		_mockHttpServletRequest.setAttribute(
+			LayoutDisplayPageWebKeys.LAYOUT_DISPLAY_PAGE_OBJECT_PROVIDER,
+			_mockLayoutDisplayPageObjectProvider(
+				journalArticleClassNameId, displayPageResourcePrimKey));
+
+		long linkedResourcePrimKey = RandomTestUtil.randomLong();
+
+		_mockHttpServletRequest.setAttribute(
+			WebKeys.LINKED_ASSET_ENTRY_IDS,
+			SetUtil.fromArray(
+				_mockAssetEntry(
+					JournalArticle.class.getName(), linkedResourcePrimKey)));
+
+		long mappedResourcePrimKey = RandomTestUtil.randomLong();
+
+		_mockFragmentEntryLinks(
+			_PLID,
+			_mockFragmentEntryLink(
+				JSONUtil.put(
+					RandomTestUtil.randomString(),
+					JSONUtil.put(
+						"classNameId", journalArticleClassNameId
+					).put(
+						"classPK", mappedResourcePrimKey
+					))));
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				_getCacheTag("c", _COMPANY_ID), _getCacheTag("p", _PLID),
+				_getCacheTag("s", _GROUP_ID),
+				_getCacheTag("wc", displayPageResourcePrimKey),
+				_getCacheTag("wc", linkedResourcePrimKey),
+				_getCacheTag("wc", mappedResourcePrimKey)),
+			_getCacheTags());
 	}
 
 	@Test
