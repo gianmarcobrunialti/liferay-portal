@@ -50,6 +50,13 @@ public class CDNCacheTagBuilder {
 				_cacheTagNamespace, "l", groupId, "-", classNameId));
 	}
 
+	public void addFriendlyURL(long groupId, String friendlyURL) {
+		Set<String> friendlyURLs = _friendlyURLsMap.computeIfAbsent(
+			groupId, key -> new LinkedHashSet<>());
+
+		friendlyURLs.add(friendlyURL);
+	}
+
 	public void addOverflow(long groupId) {
 		_cacheTags.add(StringBundler.concat(_cacheTagNamespace, "x", groupId));
 	}
@@ -79,6 +86,10 @@ public class CDNCacheTagBuilder {
 		}
 
 		return classPKs;
+	}
+
+	public Map<Long, Set<String>> getFriendlyURLsMap() {
+		return _friendlyURLsMap;
 	}
 
 	public long getGroupId(String cacheTag) {
@@ -136,5 +147,6 @@ public class CDNCacheTagBuilder {
 
 	private final String _cacheTagNamespace;
 	private final Set<String> _cacheTags = new LinkedHashSet<>();
+	private final Map<Long, Set<String>> _friendlyURLsMap = new HashMap<>();
 
 }

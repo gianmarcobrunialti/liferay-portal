@@ -136,11 +136,17 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 			Set<String> cacheTags = cdnCacheTagBuilder.build();
 
-			if (cacheTags.isEmpty()) {
+			Map<Long, Set<String>> friendlyURLsMap = Collections.emptyMap();
+
+			if (cdnConfiguration.purgeByURL()) {
+				friendlyURLsMap = cdnCacheTagBuilder.getFriendlyURLsMap();
+			}
+
+			if (cacheTags.isEmpty() && friendlyURLsMap.isEmpty()) {
 				return;
 			}
 
-			_purge(cacheTags, companyId, groupId, false);
+			_purge(cacheTags, companyId, friendlyURLsMap, groupId, false);
 		}
 		catch (PortalException portalException) {
 			_log.error(
@@ -154,7 +160,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	@Override
 	public void purgeAll(long companyId) {
-		_purge(Collections.emptySet(), companyId, 0, true);
+		_purge(
+			Collections.emptySet(), companyId, Collections.emptyMap(), 0, true);
 	}
 
 	@Override
@@ -163,7 +170,9 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			return;
 		}
 
-		_purge(new LinkedHashSet<>(cacheTags), companyId, 0, false);
+		_purge(
+			new LinkedHashSet<>(cacheTags), companyId, Collections.emptyMap(),
+			0, false);
 	}
 
 	@Activate
@@ -191,7 +200,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private synchronized void _add(
 		Set<String> cacheTags, long coalesceWindowMs, long companyId,
-		long groupId, boolean purgeAll) {
+		Map<Long, Set<String>> friendlyURLsMap, long groupId,
+		boolean purgeAll) {
 
 		Map<Long, Set<String>> cacheTagsMap = _cacheTagsMaps.get(companyId);
 
@@ -203,13 +213,25 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			_schedule(coalesceWindowMs, () -> _flush(companyId));
 		}
 
-		Set<String> pendingCacheTags = cacheTagsMap.computeIfAbsent(
-			groupId, key -> new LinkedHashSet<>());
-
-		pendingCacheTags.addAll(cacheTags);
+		_addAll(cacheTagsMap, Collections.singletonMap(groupId, cacheTags));
+		_addAll(
+			_friendlyURLsMaps.computeIfAbsent(
+				companyId, key -> new HashMap<>()),
+			friendlyURLsMap);
 
 		if (purgeAll) {
 			_purgeAllCompanyIds.add(companyId);
+		}
+	}
+
+	private void _addAll(
+		Map<Long, Set<String>> pendingMap, Map<Long, Set<String>> map) {
+
+		for (Map.Entry<Long, Set<String>> entry : map.entrySet()) {
+			Set<String> values = pendingMap.computeIfAbsent(
+				entry.getKey(), key -> new LinkedHashSet<>());
+
+			values.addAll(entry.getValue());
 		}
 	}
 
@@ -385,10 +407,12 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _flush(long companyId) throws PortalException {
 		Map<Long, Set<String>> cacheTagsMap = null;
+		Map<Long, Set<String>> friendlyURLsMap = null;
 		boolean purgeAll = false;
 
 		synchronized (this) {
 			cacheTagsMap = _cacheTagsMaps.remove(companyId);
+			friendlyURLsMap = _friendlyURLsMaps.remove(companyId);
 			purgeAll = _purgeAllCompanyIds.remove(companyId);
 		}
 
@@ -406,6 +430,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		if (!purgeAll && cdnConfiguration.purgeByURL()) {
 			urls = _getURLs(
 				cacheTagsMap, cdnConfiguration.cacheTagNamespace(), companyId,
+				friendlyURLsMap,
 				cdnTemplate.getMaxURLsPerRequest() * _MAX_URL_REQUESTS);
 
 			if (urls == null) {
@@ -511,7 +536,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private List<String> _getURLs(
 			Map<Long, Set<String>> cacheTagsMap, String cacheTagNamespace,
-			long companyId, int maxURLs)
+			long companyId, Map<Long, Set<String>> friendlyURLsMap,
+			int maxURLs)
 		throws PortalException {
 
 		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
@@ -549,6 +575,14 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 						classPKEntry.getKey(), classPKEntry.getValue(),
 						companyId, groupIds, urls);
 				}
+			}
+		}
+
+		for (Map.Entry<Long, Set<String>> entry : friendlyURLsMap.entrySet()) {
+			for (String friendlyURL : entry.getValue()) {
+				_addURLs(
+					companyId, entry.getKey(), Collections.emptyMap(),
+					friendlyURL, urls);
 			}
 		}
 
@@ -591,7 +625,9 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 	}
 
 	private void _purge(
-		Set<String> cacheTags, long companyId, long groupId, boolean purgeAll) {
+		Set<String> cacheTags, long companyId,
+		Map<Long, Set<String>> friendlyURLsMap, long groupId,
+		boolean purgeAll) {
 
 		if (_cdnTemplateRegistry.fetchCDNTemplate(companyId) == null) {
 			return;
@@ -604,7 +640,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 				() -> {
 					_add(
 						cacheTags, cdnConfiguration.coalesceWindowMs(),
-						companyId, groupId, purgeAll);
+						companyId, friendlyURLsMap, groupId, purgeAll);
 
 					return null;
 				});
@@ -749,6 +785,9 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	@Reference
 	private ConfigurationProvider _configurationProvider;
+
+	private final Map<Long, Map<Long, Set<String>>> _friendlyURLsMaps =
+		new HashMap<>();
 
 	@Reference
 	private GroupLocalService _groupLocalService;

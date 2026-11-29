@@ -575,6 +575,62 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	@Test
+	public void testPurgeByURLWithFriendlyURL() throws Exception {
+		_setUpPurgeByURL();
+
+		long groupId = RandomTestUtil.randomLong();
+
+		BaseModel<?> baseModel = _mockBaseModel(groupId);
+
+		_mockGroup(groupId, "www.example.com");
+
+		Mockito.doAnswer(
+			invocation -> {
+				CDNCacheTagBuilder cdnCacheTagBuilder = invocation.getArgument(
+					0);
+
+				cdnCacheTagBuilder.addFriendlyURL(groupId, "/old");
+
+				return null;
+			}
+		).when(
+			_cdnPurgeCacheTagsContributor
+		).contribute(
+			Mockito.any(), Mockito.any(), Mockito.any()
+		);
+
+		_cdnPurgeManagerImpl.purge(baseModel, null);
+
+		_runScheduledRunnable(_COALESCE_WINDOW_MS);
+
+		ArgumentCaptor<List<String>> argumentCaptor = ArgumentCaptor.forClass(
+			List.class);
+
+		Mockito.verify(
+			_cdnTemplate
+		).purgeURLs(
+			Mockito.eq(_cdnConfiguration), Mockito.eq(_CREDENTIAL),
+			Mockito.eq(true), argumentCaptor.capture()
+		);
+
+		Assert.assertEquals(
+			Arrays.asList(
+				"https://www.example.com/old", "https://www.example.com/en/old",
+				"https://www.example.com/es/old"),
+			argumentCaptor.getValue());
+
+		Mockito.when(
+			_cdnConfiguration.purgeByURL()
+		).thenReturn(
+			false
+		);
+
+		_cdnPurgeManagerImpl.purge(baseModel, null);
+
+		Mockito.verifyNoInteractions(_scheduledExecutorService);
+	}
+
+	@Test
 	public void testPurgeByURLWithPurgeAll() throws Exception {
 		_setUpPurgeByURL();
 
