@@ -49,6 +49,7 @@ import java.net.InetSocketAddress;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -186,6 +187,14 @@ public class CDNPurgeManagerImplTest {
 			Set<String> paths = _pollPaths(hostname);
 
 			Assert.assertTrue(paths.toString(), paths.contains(friendlyURL));
+			Assert.assertTrue(
+				paths.toString(), paths.contains(layout.getFriendlyURL()));
+
+			_layoutSetLocalService.updateVirtualHosts(
+				_group.getGroupId(), false, new TreeMap<>());
+
+			paths = _pollPaths(hostname);
+
 			Assert.assertTrue(
 				paths.toString(), paths.contains(layout.getFriendlyURL()));
 
