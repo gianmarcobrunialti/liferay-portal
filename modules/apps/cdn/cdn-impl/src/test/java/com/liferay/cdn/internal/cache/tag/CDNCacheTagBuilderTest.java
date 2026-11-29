@@ -64,4 +64,13 @@ public class CDNCacheTagBuilderTest {
 			new ArrayList<>(cdnCacheTagBuilder.build()));
 	}
 
+	@Test
+	public void testHasPrefix() {
+		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
+			RandomTestUtil.randomString());
+
+		Assert.assertTrue(cdnCacheTagBuilder.hasPrefix(Layout.class.getName()));
+		Assert.assertFalse(cdnCacheTagBuilder.hasPrefix(User.class.getName()));
+	}
+
 }
