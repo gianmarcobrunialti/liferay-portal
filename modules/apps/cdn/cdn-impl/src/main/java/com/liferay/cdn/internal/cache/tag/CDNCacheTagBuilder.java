@@ -61,6 +61,13 @@ public class CDNCacheTagBuilder {
 		_cacheTags.add(StringBundler.concat(_cacheTagNamespace, "x", groupId));
 	}
 
+	public void addVirtualHostname(long groupId, String virtualHostname) {
+		Set<String> virtualHostnames = _virtualHostnamesMap.computeIfAbsent(
+			groupId, key -> new LinkedHashSet<>());
+
+		virtualHostnames.add(virtualHostname);
+	}
+
 	public Set<String> build() {
 		return _cacheTags;
 	}
@@ -109,6 +116,10 @@ public class CDNCacheTagBuilder {
 		return 0;
 	}
 
+	public Map<Long, Set<String>> getVirtualHostnamesMap() {
+		return _virtualHostnamesMap;
+	}
+
 	public boolean hasPrefix(String className) {
 		if (_getPrefix(className) != null) {
 			return true;
@@ -148,5 +159,6 @@ public class CDNCacheTagBuilder {
 	private final String _cacheTagNamespace;
 	private final Set<String> _cacheTags = new LinkedHashSet<>();
 	private final Map<Long, Set<String>> _friendlyURLsMap = new HashMap<>();
+	private final Map<Long, Set<String>> _virtualHostnamesMap = new HashMap<>();
 
 }

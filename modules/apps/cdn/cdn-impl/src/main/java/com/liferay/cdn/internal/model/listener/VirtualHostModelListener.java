@@ -47,11 +47,11 @@ public class VirtualHostModelListener
 		}
 
 		if (originalVirtualHost != null) {
-			_addCacheTag(cdnCacheTagBuilder, originalVirtualHost);
+			_addCacheTag(cdnCacheTagBuilder, originalVirtualHost, true);
 		}
 
 		if (virtualHost != null) {
-			_addCacheTag(cdnCacheTagBuilder, virtualHost);
+			_addCacheTag(cdnCacheTagBuilder, virtualHost, false);
 		}
 	}
 
@@ -73,7 +73,8 @@ public class VirtualHostModelListener
 	}
 
 	private void _addCacheTag(
-		CDNCacheTagBuilder cdnCacheTagBuilder, VirtualHost virtualHost) {
+		CDNCacheTagBuilder cdnCacheTagBuilder, VirtualHost virtualHost,
+		boolean original) {
 
 		if (virtualHost.getLayoutSetId() == 0) {
 			cdnCacheTagBuilder.add(
@@ -90,6 +91,11 @@ public class VirtualHostModelListener
 		}
 
 		cdnCacheTagBuilder.add(Group.class.getName(), layoutSet.getGroupId());
+
+		if (original) {
+			cdnCacheTagBuilder.addVirtualHostname(
+				layoutSet.getGroupId(), virtualHost.getHostname());
+		}
 	}
 
 	@Reference

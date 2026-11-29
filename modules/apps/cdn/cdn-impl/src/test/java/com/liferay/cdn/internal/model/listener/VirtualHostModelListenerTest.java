@@ -97,6 +97,41 @@ public class VirtualHostModelListenerTest {
 			_contribute(null, _mockVirtualHost(hostname, null, 0)));
 	}
 
+	@Test
+	public void testContributeVirtualHostnames() {
+		long groupId = RandomTestUtil.randomLong();
+		long layoutSetId = RandomTestUtil.randomLong();
+
+		_mockLayoutSet(groupId, layoutSetId, false);
+
+		long otherLayoutSetId = RandomTestUtil.randomLong();
+
+		_mockLayoutSet(RandomTestUtil.randomLong(), otherLayoutSetId, false);
+
+		String hostname = RandomTestUtil.randomString();
+
+		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
+			_CACHE_TAG_NAMESPACE);
+
+		_virtualHostModelListener.contribute(
+			cdnCacheTagBuilder, _mockVirtualHost(hostname, null, layoutSetId),
+			_mockVirtualHost(hostname, null, otherLayoutSetId));
+
+		Assert.assertEquals(
+			Collections.singletonMap(groupId, Collections.singleton(hostname)),
+			cdnCacheTagBuilder.getVirtualHostnamesMap());
+
+		cdnCacheTagBuilder = new CDNCacheTagBuilder(_CACHE_TAG_NAMESPACE);
+
+		_virtualHostModelListener.contribute(
+			cdnCacheTagBuilder, null,
+			_mockVirtualHost(hostname, null, layoutSetId));
+
+		Assert.assertEquals(
+			Collections.emptyMap(),
+			cdnCacheTagBuilder.getVirtualHostnamesMap());
+	}
+
 	private Set<String> _contribute(
 		VirtualHost originalVirtualHost, VirtualHost virtualHost) {
 

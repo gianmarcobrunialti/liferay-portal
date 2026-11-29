@@ -692,6 +692,58 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	@Test
+	public void testPurgeByURLWithVirtualHostname() throws Exception {
+		_setUpPurgeByURL();
+
+		long groupId = RandomTestUtil.randomLong();
+
+		BaseModel<?> baseModel = _mockBaseModel(groupId);
+
+		_mockGroup(groupId, "www.example.com");
+
+		Layout layout = _mockLayout(groupId, "/page", "/pagina");
+
+		Mockito.when(
+			_layoutLocalService.getLayouts(groupId, false)
+		).thenReturn(
+			Arrays.asList(layout)
+		);
+
+		Mockito.doAnswer(
+			invocation -> {
+				CDNCacheTagBuilder cdnCacheTagBuilder = invocation.getArgument(
+					0);
+
+				cdnCacheTagBuilder.add(Group.class.getName(), groupId);
+				cdnCacheTagBuilder.addVirtualHostname(
+					groupId, "old.example.com");
+				cdnCacheTagBuilder.addVirtualHostname(
+					groupId, "www.example.com");
+
+				return null;
+			}
+		).when(
+			_cdnPurgeCacheTagsContributor
+		).contribute(
+			Mockito.any(), Mockito.any(), Mockito.any()
+		);
+
+		_cdnPurgeManagerImpl.purge(baseModel, null);
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				"https://old.example.com/en/page",
+				"https://old.example.com/es/pagina",
+				"https://old.example.com/page",
+				"https://old.example.com/pagina",
+				"https://www.example.com/en/page",
+				"https://www.example.com/es/pagina",
+				"https://www.example.com/page",
+				"https://www.example.com/pagina"),
+			_getPurgedURLs());
+	}
+
+	@Test
 	public void testPurgeCacheTags() throws Exception {
 		Mockito.when(
 			_cdnTemplate.purgeCacheTags(
@@ -830,6 +882,32 @@ public class CDNPurgeManagerImplTest {
 			_COMPANY_ID, Arrays.asList("a", "b"));
 
 		Mockito.verifyNoInteractions(_scheduledExecutorService);
+	}
+
+	private Set<String> _getPurgedURLs() throws Exception {
+		_runScheduledRunnable(_COALESCE_WINDOW_MS);
+
+		ArgumentCaptor<List<String>> argumentCaptor = ArgumentCaptor.forClass(
+			List.class);
+
+		Mockito.verify(
+			_cdnTemplate, Mockito.atLeast(0)
+		).purgeURLs(
+			Mockito.eq(_cdnConfiguration), Mockito.eq(_CREDENTIAL),
+			Mockito.eq(true), argumentCaptor.capture()
+		);
+
+		Set<String> urls = new HashSet<>();
+
+		for (List<String> batchURLs : argumentCaptor.getAllValues()) {
+			Assert.assertTrue(batchURLs.size() <= _MAX_URLS_PER_REQUEST);
+
+			urls.addAll(batchURLs);
+		}
+
+		Mockito.clearInvocations(_cdnTemplate);
+
+		return urls;
 	}
 
 	private BaseModel<?> _mockBaseModel(long groupId, long... plids)
@@ -976,32 +1054,10 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	private Set<String> _purgeByURL(String... cacheTags) throws Exception {
-		Mockito.clearInvocations(_cdnTemplate);
-
 		_cdnPurgeManagerImpl.purgeCacheTags(
 			_COMPANY_ID, Arrays.asList(cacheTags));
 
-		_runScheduledRunnable(_COALESCE_WINDOW_MS);
-
-		ArgumentCaptor<List<String>> argumentCaptor = ArgumentCaptor.forClass(
-			List.class);
-
-		Mockito.verify(
-			_cdnTemplate, Mockito.atLeast(0)
-		).purgeURLs(
-			Mockito.eq(_cdnConfiguration), Mockito.eq(_CREDENTIAL),
-			Mockito.eq(true), argumentCaptor.capture()
-		);
-
-		Set<String> urls = new HashSet<>();
-
-		for (List<String> batchURLs : argumentCaptor.getAllValues()) {
-			Assert.assertTrue(batchURLs.size() <= _MAX_URLS_PER_REQUEST);
-
-			urls.addAll(batchURLs);
-		}
-
-		return urls;
+		return _getPurgedURLs();
 	}
 
 	private void _runScheduledRunnable(long delay) {

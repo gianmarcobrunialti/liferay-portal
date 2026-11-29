@@ -137,16 +137,21 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			Set<String> cacheTags = cdnCacheTagBuilder.build();
 
 			Map<Long, Set<String>> friendlyURLsMap = Collections.emptyMap();
+			Map<Long, Set<String>> virtualHostnamesMap = Collections.emptyMap();
 
 			if (cdnConfiguration.purgeByURL()) {
 				friendlyURLsMap = cdnCacheTagBuilder.getFriendlyURLsMap();
+				virtualHostnamesMap =
+					cdnCacheTagBuilder.getVirtualHostnamesMap();
 			}
 
 			if (cacheTags.isEmpty() && friendlyURLsMap.isEmpty()) {
 				return;
 			}
 
-			_purge(cacheTags, companyId, friendlyURLsMap, groupId, false);
+			_purge(
+				cacheTags, companyId, friendlyURLsMap, groupId, false,
+				virtualHostnamesMap);
 		}
 		catch (PortalException portalException) {
 			_log.error(
@@ -161,7 +166,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 	@Override
 	public void purgeAll(long companyId) {
 		_purge(
-			Collections.emptySet(), companyId, Collections.emptyMap(), 0, true);
+			Collections.emptySet(), companyId, Collections.emptyMap(), 0, true,
+			Collections.emptyMap());
 	}
 
 	@Override
@@ -172,7 +178,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 		_purge(
 			new LinkedHashSet<>(cacheTags), companyId, Collections.emptyMap(),
-			0, false);
+			0, false, Collections.emptyMap());
 	}
 
 	@Activate
@@ -200,8 +206,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private synchronized void _add(
 		Set<String> cacheTags, long coalesceWindowMs, long companyId,
-		Map<Long, Set<String>> friendlyURLsMap, long groupId,
-		boolean purgeAll) {
+		Map<Long, Set<String>> friendlyURLsMap, long groupId, boolean purgeAll,
+		Map<Long, Set<String>> virtualHostnamesMap) {
 
 		Map<Long, Set<String>> cacheTagsMap = _cacheTagsMaps.get(companyId);
 
@@ -218,6 +224,10 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			_friendlyURLsMaps.computeIfAbsent(
 				companyId, key -> new HashMap<>()),
 			friendlyURLsMap);
+		_addAll(
+			_virtualHostnamesMaps.computeIfAbsent(
+				companyId, key -> new HashMap<>()),
+			virtualHostnamesMap);
 
 		if (purgeAll) {
 			_purgeAllCompanyIds.add(companyId);
@@ -235,7 +245,9 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		}
 	}
 
-	private void _addLayoutURLs(long companyId, Layout layout, Set<String> urls)
+	private void _addLayoutURLs(
+			long companyId, Layout layout, Set<String> urls,
+			Map<Long, Set<String>> virtualHostnamesMap)
 		throws PortalException {
 
 		if (layout.isDraftLayout() || layout.isPrivateLayout() ||
@@ -246,14 +258,14 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 		_addURLs(
 			companyId, layout.getGroupId(), layout.getFriendlyURLMap(),
-			layout.getFriendlyURL(), urls);
+			layout.getFriendlyURL(), urls, virtualHostnamesMap);
 
 		if (layout.getPlid() == _layoutLocalService.getDefaultPlid(
 				layout.getGroupId(), false)) {
 
 			_addURLs(
 				companyId, layout.getGroupId(), Collections.emptyMap(),
-				StringPool.SLASH, urls);
+				StringPool.SLASH, urls, virtualHostnamesMap);
 		}
 	}
 
@@ -267,7 +279,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _addURLs(
 			long companyId, long groupId, Map<Locale, String> paths,
-			String defaultPath, Set<String> urls)
+			String defaultPath, Set<String> urls,
+			Map<Long, Set<String>> virtualHostnamesMap)
 		throws PortalException {
 
 		Group group = _groupLocalService.fetchGroup(groupId);
@@ -292,6 +305,17 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 				StringPool.BLANK, urls);
 		}
 
+		for (String virtualHostname :
+				virtualHostnamesMap.getOrDefault(
+					groupId, Collections.emptySet())) {
+
+			if (!virtualHostnames.containsKey(virtualHostname)) {
+				_addURLs(
+					defaultPath, locales, paths, _getPortalURL(virtualHostname),
+					StringPool.BLANK, urls);
+			}
+		}
+
 		if (!virtualHostnames.isEmpty()) {
 			return;
 		}
@@ -314,7 +338,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _addURLs(
 			String className, long classPK, long companyId, Set<Long> groupIds,
-			Set<String> urls)
+			Set<String> urls, Map<Long, Set<String>> virtualHostnamesMap)
 		throws PortalException {
 
 		if (className.equals(Layout.class.getName())) {
@@ -330,7 +354,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 				return;
 			}
 
-			_addLayoutURLs(companyId, layout, urls);
+			_addLayoutURLs(companyId, layout, urls, virtualHostnamesMap);
 
 			return;
 		}
@@ -370,7 +394,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 		_addURLs(
 			companyId, layoutDisplayPageObjectProvider.getGroupId(), paths,
-			null, urls);
+			null, urls, virtualHostnamesMap);
 	}
 
 	private void _addURLs(
@@ -409,11 +433,13 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		Map<Long, Set<String>> cacheTagsMap = null;
 		Map<Long, Set<String>> friendlyURLsMap = null;
 		boolean purgeAll = false;
+		Map<Long, Set<String>> virtualHostnamesMap = null;
 
 		synchronized (this) {
 			cacheTagsMap = _cacheTagsMaps.remove(companyId);
 			friendlyURLsMap = _friendlyURLsMaps.remove(companyId);
 			purgeAll = _purgeAllCompanyIds.remove(companyId);
+			virtualHostnamesMap = _virtualHostnamesMaps.remove(companyId);
 		}
 
 		CDNTemplate cdnTemplate = _cdnTemplateRegistry.fetchCDNTemplate(
@@ -431,7 +457,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			urls = _getURLs(
 				cacheTagsMap, cdnConfiguration.cacheTagNamespace(), companyId,
 				friendlyURLsMap,
-				cdnTemplate.getMaxURLsPerRequest() * _MAX_URL_REQUESTS);
+				cdnTemplate.getMaxURLsPerRequest() * _MAX_URL_REQUESTS,
+				virtualHostnamesMap);
 
 			if (urls == null) {
 				purgeAll = true;
@@ -536,8 +563,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private List<String> _getURLs(
 			Map<Long, Set<String>> cacheTagsMap, String cacheTagNamespace,
-			long companyId, Map<Long, Set<String>> friendlyURLsMap,
-			int maxURLs)
+			long companyId, Map<Long, Set<String>> friendlyURLsMap, int maxURLs,
+			Map<Long, Set<String>> virtualHostnamesMap)
 		throws PortalException {
 
 		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
@@ -573,7 +600,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 					_addURLs(
 						classPKEntry.getKey(), classPKEntry.getValue(),
-						companyId, groupIds, urls);
+						companyId, groupIds, urls, virtualHostnamesMap);
 				}
 			}
 		}
@@ -582,7 +609,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			for (String friendlyURL : entry.getValue()) {
 				_addURLs(
 					companyId, entry.getKey(), Collections.emptyMap(),
-					friendlyURL, urls);
+					friendlyURL, urls, virtualHostnamesMap);
 			}
 		}
 
@@ -603,7 +630,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			for (Layout layout :
 					_layoutLocalService.getLayouts(groupId, false)) {
 
-				_addLayoutURLs(companyId, layout, urls);
+				_addLayoutURLs(companyId, layout, urls, virtualHostnamesMap);
 			}
 		}
 
@@ -626,8 +653,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _purge(
 		Set<String> cacheTags, long companyId,
-		Map<Long, Set<String>> friendlyURLsMap, long groupId,
-		boolean purgeAll) {
+		Map<Long, Set<String>> friendlyURLsMap, long groupId, boolean purgeAll,
+		Map<Long, Set<String>> virtualHostnamesMap) {
 
 		if (_cdnTemplateRegistry.fetchCDNTemplate(companyId) == null) {
 			return;
@@ -640,7 +667,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 				() -> {
 					_add(
 						cacheTags, cdnConfiguration.coalesceWindowMs(),
-						companyId, friendlyURLsMap, groupId, purgeAll);
+						companyId, friendlyURLsMap, groupId, purgeAll,
+						virtualHostnamesMap);
 
 					return null;
 				});
@@ -809,5 +837,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 	private ScheduledExecutorService _scheduledExecutorService;
 	private ServiceTrackerMap
 		<String, CDNPurgeCacheTagsContributor<BaseModel<?>>> _serviceTrackerMap;
+	private final Map<Long, Map<Long, Set<String>>> _virtualHostnamesMaps =
+		new HashMap<>();
 
 }
