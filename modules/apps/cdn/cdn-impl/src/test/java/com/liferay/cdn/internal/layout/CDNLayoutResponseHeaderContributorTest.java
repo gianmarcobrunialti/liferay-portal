@@ -12,11 +12,16 @@ import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.servlet.HttpMethods;
+import com.liferay.portal.kernel.servlet.MetaInfoCacheServletResponse;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.test.rule.LiferayUnitTestRule;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -66,6 +71,12 @@ public class CDNLayoutResponseHeaderContributorTest {
 		);
 
 		Mockito.when(
+			_cdnTemplate.getCDNCacheControlHeaderName()
+		).thenReturn(
+			_CDN_CACHE_CONTROL_HEADER_NAME
+		);
+
+		Mockito.when(
 			_cdnTemplateRegistry.fetchCDNTemplate(_COMPANY_ID)
 		).thenReturn(
 			_cdnTemplate
@@ -102,6 +113,12 @@ public class CDNLayoutResponseHeaderContributorTest {
 		ReflectionTestUtil.setFieldValue(
 			_cdnLayoutResponseHeaderContributor, "_configurationProvider",
 			_configurationProvider);
+
+		_mockHttpServletRequest.setAttribute(
+			WebKeys.THEME_DISPLAY, _themeDisplay);
+
+		_themeDisplay.setLanguageId("en_US");
+		_themeDisplay.setSiteDefaultLocale(LocaleUtil.US);
 	}
 
 	@Test
@@ -143,6 +160,115 @@ public class CDNLayoutResponseHeaderContributorTest {
 		);
 
 		Assert.assertNull(_contribute(HttpMethods.GET, false));
+	}
+
+	@Test
+	public void testContributeCDNCacheControlHeader() throws Exception {
+		int cacheControlMaxAge = RandomTestUtil.randomInt();
+
+		Mockito.when(
+			_cdnConfiguration.cacheControlMaxAge()
+		).thenReturn(
+			cacheControlMaxAge
+		);
+
+		String cdnCacheControlHeaderValue = "max-age=" + cacheControlMaxAge;
+
+		Assert.assertEquals(
+			cdnCacheControlHeaderValue,
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		_themeDisplay.setI18nLanguageId("es_ES");
+		_themeDisplay.setLanguageId("es_ES");
+
+		Assert.assertEquals(
+			cdnCacheControlHeaderValue,
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		_themeDisplay.setI18nLanguageId("en_US");
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		_themeDisplay.setI18nLanguageId(null);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		_themeDisplay.setLanguageId("en_US");
+		_themeDisplay.setSignedIn(true);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		_themeDisplay.setSignedIn(false);
+
+		MockHttpServletResponse mockHttpServletResponse =
+			new MockHttpServletResponse();
+
+		mockHttpServletResponse.setStatus(HttpServletResponse.SC_NOT_FOUND);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(mockHttpServletResponse));
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		mockHttpServletResponse.setStatus(
+			HttpServletResponse.SC_MOVED_TEMPORARILY);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(mockHttpServletResponse));
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		mockHttpServletResponse.addCookie(
+			new Cookie(
+				RandomTestUtil.randomString(), RandomTestUtil.randomString()));
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(mockHttpServletResponse));
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(
+				new MetaInfoCacheServletResponse(mockHttpServletResponse)));
+
+
+		Mockito.when(
+			_cdnConfiguration.emitCacheTags()
+		).thenReturn(
+			false
+		);
+
+		mockHttpServletResponse = new MockHttpServletResponse();
+
+		Assert.assertEquals(
+			cdnCacheControlHeaderValue,
+			_getCDNCacheControlHeaderValue(mockHttpServletResponse));
+		Assert.assertNull(
+			mockHttpServletResponse.getHeader(_CACHE_TAG_HEADER_NAME));
+
+		Mockito.when(
+			_cdnConfiguration.cacheControlMaxAge()
+		).thenReturn(
+			0
+		);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		Mockito.when(
+			_cdnConfiguration.cacheControlMaxAge()
+		).thenReturn(
+			cacheControlMaxAge
+		);
+
+		Mockito.when(
+			_cdnTemplateRegistry.fetchCDNTemplate(_COMPANY_ID)
+		).thenReturn(
+			null
+		);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
 	}
 
 	@Test
@@ -192,10 +318,23 @@ public class CDNLayoutResponseHeaderContributorTest {
 		return mockHttpServletResponse.getHeader(_CACHE_TAG_HEADER_NAME);
 	}
 
+	private String _getCDNCacheControlHeaderValue(
+			HttpServletResponse httpServletResponse)
+		throws Exception {
+
+		_cdnLayoutResponseHeaderContributor.contribute(
+			_mockHttpServletRequest, httpServletResponse, _layout);
+
+		return httpServletResponse.getHeader(_CDN_CACHE_CONTROL_HEADER_NAME);
+	}
+
 	private static final String _CACHE_TAG_HEADER_NAME =
 		RandomTestUtil.randomString();
 
 	private static final String _CACHE_TAG_NAMESPACE =
+		RandomTestUtil.randomString();
+
+	private static final String _CDN_CACHE_CONTROL_HEADER_NAME =
 		RandomTestUtil.randomString();
 
 	private static final long _COMPANY_ID = RandomTestUtil.randomLong();
@@ -215,5 +354,9 @@ public class CDNLayoutResponseHeaderContributorTest {
 	private final ConfigurationProvider _configurationProvider = Mockito.mock(
 		ConfigurationProvider.class);
 	private final Layout _layout = Mockito.mock(Layout.class);
+	private final MockHttpServletRequest _mockHttpServletRequest =
+		new MockHttpServletRequest(
+			HttpMethods.GET, RandomTestUtil.randomString());
+	private final ThemeDisplay _themeDisplay = new ThemeDisplay();
 
 }
