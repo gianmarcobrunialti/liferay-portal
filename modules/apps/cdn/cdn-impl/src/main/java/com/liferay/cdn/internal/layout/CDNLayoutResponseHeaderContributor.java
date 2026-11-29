@@ -25,6 +25,8 @@ import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.segments.constants.SegmentsWebKeys;
+import com.liferay.segments.service.SegmentsExperienceLocalService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -76,7 +78,9 @@ public class CDNLayoutResponseHeaderContributor
 				CDNConfiguration.class, layout.getCompanyId());
 
 		if ((cdnConfiguration.cacheControlMaxAge() > 0) &&
-			_isShareable(httpServletResponse, themeDisplay)) {
+			_isShareable(
+				httpServletRequest, httpServletResponse, layout,
+				themeDisplay)) {
 
 			httpServletResponse.setHeader(
 				cdnTemplate.getCDNCacheControlHeaderName(),
@@ -129,8 +133,31 @@ public class CDNLayoutResponseHeaderContributor
 		return false;
 	}
 
+	private boolean _hasSegmentsExperiences(
+		HttpServletRequest httpServletRequest, Layout layout) {
+
+		Object segmentsExperienceIds = httpServletRequest.getAttribute(
+			SegmentsWebKeys.SEGMENTS_EXPERIENCE_IDS);
+
+		if (segmentsExperienceIds == null) {
+			return false;
+		}
+
+		int segmentsExperiencesCount =
+			_segmentsExperienceLocalService.getSegmentsExperiencesCount(
+				layout.getGroupId(), layout.getPlid());
+
+		if (segmentsExperiencesCount > 1) {
+			return true;
+		}
+
+		return false;
+	}
+
 	private boolean _isShareable(
-		HttpServletResponse httpServletResponse, ThemeDisplay themeDisplay) {
+		HttpServletRequest httpServletRequest,
+		HttpServletResponse httpServletResponse, Layout layout,
+		ThemeDisplay themeDisplay) {
 
 		if ((httpServletResponse.getStatus() != HttpServletResponse.SC_OK) ||
 			themeDisplay.isAddSessionIdToURL() ||
@@ -146,7 +173,13 @@ public class CDNLayoutResponseHeaderContributor
 				themeDisplay.getSiteDefaultLocale());
 		}
 
-		return Objects.equals(themeDisplay.getLanguageId(), languageId);
+		if (!Objects.equals(themeDisplay.getLanguageId(), languageId) ||
+			_hasSegmentsExperiences(httpServletRequest, layout)) {
+
+			return false;
+		}
+
+		return true;
 	}
 
 	private static final Set<String> _ignoredCookieNames = SetUtil.fromArray(
@@ -159,5 +192,8 @@ public class CDNLayoutResponseHeaderContributor
 
 	@Reference
 	private ConfigurationProvider _configurationProvider;
+
+	@Reference
+	private SegmentsExperienceLocalService _segmentsExperienceLocalService;
 
 }
