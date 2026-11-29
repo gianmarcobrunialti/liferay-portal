@@ -6,20 +6,33 @@
 package com.liferay.cdn.internal.purge.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.cdn.configuration.CDNConfiguration;
 import com.liferay.cdn.purge.CDNPurgeManager;
 import com.liferay.cdn.purge.CDNPurgeRequest;
+import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.io.StreamUtil;
 import com.liferay.petra.string.StringBundler;
+import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.configuration.test.util.CompanyConfigurationTemporarySwapper;
 import com.liferay.portal.kernel.json.JSONArray;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
+import com.liferay.portal.kernel.json.JSONUtil;
+import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.LayoutLocalService;
+import com.liferay.portal.kernel.service.LayoutSetLocalService;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
+import com.liferay.portal.kernel.test.util.GroupTestUtil;
+import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionConfig;
 import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
+import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
+import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -30,6 +43,10 @@ import java.io.InputStream;
 
 import java.net.InetSocketAddress;
 
+import java.util.Collections;
+import java.util.Dictionary;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -143,6 +160,25 @@ public class CDNPurgeManagerImplTest {
 		}
 	}
 
+	@FeatureFlag("LPD-107638")
+	@Test
+	public void testPurgeByURL() throws Exception {
+		Group group = GroupTestUtil.addGroup();
+
+		Layout homeLayout = LayoutTestUtil.addTypePortletLayout(group);
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(group);
+
+		try {
+			_testPurgeByURL(group, homeLayout, layout);
+		}
+		finally {
+			_waitForCDNDisabled();
+
+			_groupLocalService.deleteGroup(group);
+		}
+	}
+
 	@FeatureFlag(enable = false, value = "LPD-107638")
 	@Test
 	public void testPurgeWhenFeatureFlagIsDisabled() throws Exception {
@@ -165,14 +201,40 @@ public class CDNPurgeManagerImplTest {
 		}
 	}
 
+	private boolean _containsURL(Set<String> urls, String path) {
+		for (String url : urls) {
+			if (url.endsWith(path)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private void _drainPurges() throws Exception {
+		String body = _bodies.poll(2, TimeUnit.SECONDS);
+
+		while (body != null) {
+			body = _bodies.poll(2, TimeUnit.SECONDS);
+		}
+	}
+
 	private CompanyConfigurationTemporarySwapper
 			_getCDNCompanyConfigurationTemporarySwapper(long companyId)
 		throws Exception {
 
+		return _getCDNCompanyConfigurationTemporarySwapper(
+			companyId, Collections.emptyMap());
+	}
+
+	private CompanyConfigurationTemporarySwapper
+			_getCDNCompanyConfigurationTemporarySwapper(
+				long companyId, Map<String, Object> properties)
+		throws Exception {
+
 		InetSocketAddress inetSocketAddress = _httpServer.getAddress();
 
-		return new CompanyConfigurationTemporarySwapper(
-			companyId, "com.liferay.cdn.configuration.CDNConfiguration",
+		Dictionary<String, Object> dictionary =
 			HashMapDictionaryBuilder.<String, Object>put(
 				"coalesceWindowMs", 100L
 			).put(
@@ -183,7 +245,99 @@ public class CDNPurgeManagerImplTest {
 					"http://127.0.0.1:", inetSocketAddress.getPort(), "/purge")
 			).put(
 				"templateKey", "custom"
-			).build());
+			).build();
+
+		for (Map.Entry<String, Object> entry : properties.entrySet()) {
+			dictionary.put(entry.getKey(), entry.getValue());
+		}
+
+		return new CompanyConfigurationTemporarySwapper(
+			companyId, "com.liferay.cdn.configuration.CDNConfiguration",
+			dictionary);
+	}
+
+	private Set<String> _pollURLs() throws Exception {
+		String body = _bodies.poll(30, TimeUnit.SECONDS);
+
+		Assert.assertNotNull(body);
+
+		JSONObject jsonObject = JSONFactoryUtil.createJSONObject(body);
+
+		JSONArray jsonArray = jsonObject.getJSONArray("tags");
+
+		Assert.assertEquals(body, 0, jsonArray.length());
+
+		return SetUtil.fromList(
+			JSONUtil.toStringList(jsonObject.getJSONArray("urls")));
+	}
+
+	private void _testPurgeByURL(Group group, Layout homeLayout, Layout layout)
+		throws Exception {
+
+		try (CompanyConfigurationTemporarySwapper
+				companyConfigurationTemporarySwapper =
+					_getCDNCompanyConfigurationTemporarySwapper(
+						TestPropsValues.getCompanyId(),
+						HashMapBuilder.<String, Object>put(
+							"urlPurgeOnly", true
+						).build())) {
+
+			_waitForURLPurgeOnly();
+
+			layout.setTitle(RandomTestUtil.randomString());
+
+			layout = _layoutLocalService.updateLayout(layout);
+
+			String sitePath = "/web" + group.getFriendlyURL();
+
+			Set<String> urls = _pollURLs();
+
+			Assert.assertTrue(
+				urls.toString(),
+				_containsURL(urls, sitePath + layout.getFriendlyURL()));
+			Assert.assertFalse(
+				urls.toString(),
+				_containsURL(urls, sitePath + homeLayout.getFriendlyURL()));
+
+			_layoutSetLocalService.updateSettings(
+				group.getGroupId(), false, RandomTestUtil.randomString());
+
+			urls = _pollURLs();
+
+			Assert.assertTrue(
+				urls.toString(),
+				_containsURL(urls, sitePath + layout.getFriendlyURL()));
+			Assert.assertTrue(
+				urls.toString(),
+				_containsURL(urls, sitePath + homeLayout.getFriendlyURL()));
+
+			Assert.assertTrue(urls.toString(), _containsURL(urls, sitePath));
+		}
+	}
+
+	private void _waitForCDNDisabled() throws Exception {
+		long deadline = System.currentTimeMillis() + 10000;
+
+		while (_cdnPurgeManager.isEnabled(TestPropsValues.getCompanyId())) {
+			Assert.assertTrue(System.currentTimeMillis() < deadline);
+
+			Thread.sleep(100);
+		}
+	}
+
+	private void _waitForURLPurgeOnly() throws Exception {
+		long deadline = System.currentTimeMillis() + 10000;
+
+		while (!_configurationProvider.getCompanyConfiguration(
+					CDNConfiguration.class, TestPropsValues.getCompanyId()
+				).urlPurgeOnly()) {
+
+			Assert.assertTrue(System.currentTimeMillis() < deadline);
+
+			Thread.sleep(100);
+		}
+
+		_drainPurges();
 	}
 
 	private static final TransactionConfig _transactionConfig =
@@ -195,6 +349,18 @@ public class CDNPurgeManagerImplTest {
 	@Inject
 	private CDNPurgeManager _cdnPurgeManager;
 
+	@Inject
+	private ConfigurationProvider _configurationProvider;
+
+	@Inject
+	private GroupLocalService _groupLocalService;
+
 	private HttpServer _httpServer;
+
+	@Inject
+	private LayoutLocalService _layoutLocalService;
+
+	@Inject
+	private LayoutSetLocalService _layoutSetLocalService;
 
 }
