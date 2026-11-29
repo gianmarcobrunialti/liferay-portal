@@ -9,14 +9,17 @@ import com.liferay.blogs.model.BlogsEntry;
 import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.journal.model.JournalArticle;
 import com.liferay.object.constants.ObjectDefinitionConstants;
+import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.repository.model.FileEntry;
+import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.StringUtil;
 
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -53,6 +56,46 @@ public class CDNCacheTagBuilder {
 
 	public Set<String> build() {
 		return _cacheTags;
+	}
+
+	public Map<String, Long> getClassPKs(String cacheTag) {
+		Map<String, Long> classPKs = new HashMap<>();
+
+		for (Map.Entry<String, String> entry : _prefixes.entrySet()) {
+			String prefix = _cacheTagNamespace + entry.getValue();
+
+			if (!cacheTag.startsWith(prefix)) {
+				continue;
+			}
+
+			long classPK = GetterUtil.getLong(
+				cacheTag.substring(prefix.length()));
+
+			if (classPK <= 0) {
+				continue;
+			}
+
+			classPKs.put(entry.getKey(), classPK);
+		}
+
+		return classPKs;
+	}
+
+	public long getGroupId(String cacheTag) {
+		for (String prefix :
+				new String[] {"l", _prefixes.get(Group.class.getName()), "x"}) {
+
+			prefix = _cacheTagNamespace + prefix;
+
+			if (cacheTag.startsWith(prefix)) {
+				String[] parts = StringUtil.split(
+					cacheTag.substring(prefix.length()), CharPool.DASH);
+
+				return GetterUtil.getLong(parts[0]);
+			}
+		}
+
+		return 0;
 	}
 
 	public boolean hasPrefix(String className) {

@@ -9,24 +9,45 @@ import com.liferay.cdn.configuration.CDNConfiguration;
 import com.liferay.cdn.internal.cache.tag.CDNCacheTagBuilder;
 import com.liferay.cdn.internal.template.CDNTemplateRegistryImpl;
 import com.liferay.cdn.template.CDNTemplate;
+import com.liferay.info.item.InfoItemReference;
+import com.liferay.layout.display.page.LayoutDisplayPageObjectProvider;
+import com.liferay.layout.display.page.LayoutDisplayPageProvider;
+import com.liferay.layout.display.page.LayoutDisplayPageProviderRegistry;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.petra.lang.SafeCloseable;
+import com.liferay.petra.string.StringBundler;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
 import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
+import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.model.BaseModel;
+import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.model.LayoutSet;
 import com.liferay.portal.kernel.model.User;
+import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.LocaleUtil;
+import com.liferay.portal.kernel.util.Portal;
+import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.test.rule.LiferayUnitTestRule;
 
 import java.io.IOException;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -141,10 +162,21 @@ public class CDNPurgeManagerImplTest {
 			cdnTemplateRegistryImpl);
 
 		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_companyLocalService", _companyLocalService);
+		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_configurationProvider",
 			_configurationProvider);
 		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_groupLocalService", _groupLocalService);
+		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_language", _language);
+		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_layoutDisplayPageProviderRegistry",
+			_layoutDisplayPageProviderRegistry);
+		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_layoutLocalService", _layoutLocalService);
+		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_portal", _portal);
 		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_scheduledExecutorService",
 			_scheduledExecutorService);
@@ -377,6 +409,233 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	@Test
+	public void testPurgeByURL() throws Exception {
+		_setUpPurgeByURL();
+
+		long groupId = RandomTestUtil.randomLong();
+
+		_mockGroup(groupId, "www.example.com");
+
+		Layout homeLayout = _mockLayout(groupId, "/home", "/inicio");
+
+		long homePlid = homeLayout.getPlid();
+
+		Mockito.when(
+			_layoutLocalService.getDefaultPlid(groupId, false)
+		).thenReturn(
+			homePlid
+		);
+
+		Layout layout = _mockLayout(groupId, "/page", "/pagina");
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				"https://www.example.com/en/page",
+				"https://www.example.com/es/pagina",
+				"https://www.example.com/page",
+				"https://www.example.com/pagina"),
+			_purgeByURL(_CACHE_TAG_NAMESPACE + "p" + layout.getPlid()));
+
+		Mockito.when(
+			_layoutLocalService.getLayouts(groupId, false)
+		).thenReturn(
+			Arrays.asList(homeLayout, layout)
+		);
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				"https://www.example.com/", "https://www.example.com/en",
+				"https://www.example.com/en/home",
+				"https://www.example.com/en/page", "https://www.example.com/es",
+				"https://www.example.com/es/inicio",
+				"https://www.example.com/es/pagina",
+				"https://www.example.com/home",
+				"https://www.example.com/inicio",
+				"https://www.example.com/page",
+				"https://www.example.com/pagina"),
+			_purgeByURL(_CACHE_TAG_NAMESPACE + "s" + groupId));
+
+		Mockito.when(
+			_layoutLocalService.getLayouts(groupId, false)
+		).thenReturn(
+			Arrays.asList(layout)
+		);
+
+		long otherGroupId = RandomTestUtil.randomLong();
+
+		_mockGroup(otherGroupId);
+
+		Layout otherLayout = _mockLayout(otherGroupId, "/a", "/b");
+
+		Mockito.when(
+			_layoutLocalService.getLayouts(otherGroupId, false)
+		).thenReturn(
+			Arrays.asList(otherLayout)
+		);
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				"https://www.example.com/en/page",
+				"https://www.example.com/es/pagina",
+				"https://www.example.com/page",
+				"https://www.example.com/pagina",
+				"https://company.example.com/a",
+				"https://company.example.com/b",
+				"https://company.example.com/en/a",
+				"https://company.example.com/en/web/" + otherGroupId + "/a",
+				"https://company.example.com/es/b",
+				"https://company.example.com/es/web/" + otherGroupId + "/b",
+				"https://company.example.com/web/" + otherGroupId + "/a",
+				"https://company.example.com/web/" + otherGroupId + "/b"),
+			_purgeByURL(
+				StringBundler.concat(
+					_CACHE_TAG_NAMESPACE, "l", groupId, "-",
+					RandomTestUtil.randomLong()),
+				_CACHE_TAG_NAMESPACE + "x" + otherGroupId));
+	}
+
+	@Test
+	public void testPurgeByURLWithDisplayPage() throws Exception {
+		_setUpPurgeByURL();
+
+		long groupId = RandomTestUtil.randomLong();
+
+		_mockGroup(groupId, "www.example.com");
+
+		String className = RandomTestUtil.randomString();
+		long classPK = RandomTestUtil.randomLong();
+
+		LayoutDisplayPageObjectProvider<?> layoutDisplayPageObjectProvider =
+			Mockito.mock(LayoutDisplayPageObjectProvider.class);
+
+		Mockito.when(
+			layoutDisplayPageObjectProvider.getGroupId()
+		).thenReturn(
+			groupId
+		);
+
+		Mockito.when(
+			layoutDisplayPageObjectProvider.getURLTitle(LocaleUtil.SPAIN)
+		).thenReturn(
+			"articulo"
+		);
+
+		Mockito.when(
+			layoutDisplayPageObjectProvider.getURLTitle(LocaleUtil.US)
+		).thenReturn(
+			"article"
+		);
+
+		LayoutDisplayPageProvider<?> layoutDisplayPageProvider = Mockito.mock(
+			LayoutDisplayPageProvider.class);
+
+		Mockito.doReturn(
+			layoutDisplayPageObjectProvider
+		).when(
+			layoutDisplayPageProvider
+		).getLayoutDisplayPageObjectProvider(
+			new InfoItemReference(className, classPK)
+		);
+
+		Mockito.when(
+			layoutDisplayPageProvider.getURLSeparator()
+		).thenReturn(
+			"/w/"
+		);
+
+		Mockito.doReturn(
+			layoutDisplayPageProvider
+		).when(
+			_layoutDisplayPageProviderRegistry
+		).getLayoutDisplayPageProviderByClassName(
+			_COMPANY_ID, className
+		);
+
+		Map<String, String> prefixes = ReflectionTestUtil.getFieldValue(
+			CDNCacheTagBuilder.class, "_prefixes");
+
+		prefixes.put(className, "t");
+
+		try {
+			Assert.assertEquals(
+				SetUtil.fromArray(
+					"https://www.example.com/en/w/article",
+					"https://www.example.com/es/w/articulo",
+					"https://www.example.com/w/article",
+					"https://www.example.com/w/articulo"),
+				_purgeByURL(_CACHE_TAG_NAMESPACE + "t" + classPK));
+			Assert.assertEquals(
+				Collections.emptySet(),
+				_purgeByURL(
+					_CACHE_TAG_NAMESPACE + "t" + RandomTestUtil.randomLong()));
+		}
+		finally {
+			prefixes.remove(className);
+		}
+	}
+
+	@Test
+	public void testPurgeByURLWithPurgeAll() throws Exception {
+		_setUpPurgeByURL();
+
+		Mockito.when(
+			_cdnTemplate.purgeAll(_cdnConfiguration, _CREDENTIAL, true)
+		).thenReturn(
+			200
+		);
+
+		long groupId = RandomTestUtil.randomLong();
+
+		Group group = _mockGroup(groupId, "www.example.com");
+
+		Mockito.when(
+			_layoutLocalService.getLayoutsCount(groupId, false)
+		).thenReturn(
+			(_MAX_URLS_PER_REQUEST * 100) + 1
+		);
+
+		long companyGroupId = RandomTestUtil.randomLong();
+
+		Group companyGroup = _mockGroup(companyGroupId);
+
+		Mockito.when(
+			companyGroup.isCompany()
+		).thenReturn(
+			true
+		);
+
+		for (String cacheTag :
+				new String[] {
+					_CACHE_TAG_NAMESPACE + "c" + _COMPANY_ID,
+					_CACHE_TAG_NAMESPACE + "s" + groupId,
+					_CACHE_TAG_NAMESPACE + "s" + companyGroupId,
+					RandomTestUtil.randomString()
+				}) {
+
+			_cdnPurgeManagerImpl.purgeCacheTags(
+				_COMPANY_ID, Arrays.asList(cacheTag));
+
+			_runScheduledRunnable(_COALESCE_WINDOW_MS);
+		}
+
+		Mockito.verify(
+			_cdnTemplate, Mockito.times(4)
+		).purgeAll(
+			_cdnConfiguration, _CREDENTIAL, true
+		);
+
+		Mockito.verify(
+			_cdnTemplate, Mockito.never()
+		).purgeURLs(
+			Mockito.any(), Mockito.any(), Mockito.anyBoolean(), Mockito.any()
+		);
+
+		Mockito.verify(
+			group, Mockito.never()
+		).getPublicLayoutSet();
+	}
+
+	@Test
 	public void testPurgeCacheTags() throws Exception {
 		Mockito.when(
 			_cdnTemplate.purgeCacheTags(
@@ -566,6 +825,129 @@ public class CDNPurgeManagerImplTest {
 		return baseModel;
 	}
 
+	private Group _mockGroup(long groupId, String... virtualHostnames) {
+		Group group = Mockito.mock(Group.class);
+
+		Mockito.when(
+			group.getFriendlyURL()
+		).thenReturn(
+			"/" + groupId
+		);
+
+		LayoutSet layoutSet = Mockito.mock(LayoutSet.class);
+
+		Mockito.when(
+			layoutSet.getCompanyFallbackVirtualHostname()
+		).thenReturn(
+			"company.example.com"
+		);
+
+		TreeMap<String, String> virtualHostnamesMap = new TreeMap<>();
+
+		for (String virtualHostname : virtualHostnames) {
+			virtualHostnamesMap.put(virtualHostname, StringPool.BLANK);
+		}
+
+		Mockito.when(
+			layoutSet.getVirtualHostnames()
+		).thenReturn(
+			virtualHostnamesMap
+		);
+
+		Mockito.when(
+			group.getPublicLayoutSet()
+		).thenReturn(
+			layoutSet
+		);
+
+		Mockito.when(
+			_groupLocalService.fetchGroup(groupId)
+		).thenReturn(
+			group
+		);
+
+		Mockito.when(
+			_language.getAvailableLocales(groupId)
+		).thenReturn(
+			new LinkedHashSet<>(Arrays.asList(LocaleUtil.US, LocaleUtil.SPAIN))
+		);
+
+		return group;
+	}
+
+	private Layout _mockLayout(
+		long groupId, String friendlyURL, String spanishFriendlyURL) {
+
+		Layout layout = Mockito.mock(Layout.class);
+
+		Mockito.when(
+			layout.getFriendlyURL()
+		).thenReturn(
+			friendlyURL
+		);
+
+		Mockito.when(
+			layout.getFriendlyURLMap()
+		).thenReturn(
+			HashMapBuilder.put(
+				LocaleUtil.SPAIN, spanishFriendlyURL
+			).put(
+				LocaleUtil.US, friendlyURL
+			).build()
+		);
+
+		Mockito.when(
+			layout.getGroupId()
+		).thenReturn(
+			groupId
+		);
+
+		long plid = RandomTestUtil.randomLong();
+
+		Mockito.when(
+			layout.getPlid()
+		).thenReturn(
+			plid
+		);
+
+		Mockito.when(
+			_layoutLocalService.fetchLayout(plid)
+		).thenReturn(
+			layout
+		);
+
+		return layout;
+	}
+
+	private Set<String> _purgeByURL(String... cacheTags) throws Exception {
+		Mockito.clearInvocations(_cdnTemplate);
+
+		_cdnPurgeManagerImpl.purgeCacheTags(
+			_COMPANY_ID, Arrays.asList(cacheTags));
+
+		_runScheduledRunnable(_COALESCE_WINDOW_MS);
+
+		ArgumentCaptor<List<String>> argumentCaptor = ArgumentCaptor.forClass(
+			List.class);
+
+		Mockito.verify(
+			_cdnTemplate, Mockito.atLeast(0)
+		).purgeURLs(
+			Mockito.eq(_cdnConfiguration), Mockito.eq(_CREDENTIAL),
+			Mockito.eq(true), argumentCaptor.capture()
+		);
+
+		Set<String> urls = new HashSet<>();
+
+		for (List<String> batchURLs : argumentCaptor.getAllValues()) {
+			Assert.assertTrue(batchURLs.size() <= _MAX_URLS_PER_REQUEST);
+
+			urls.addAll(batchURLs);
+		}
+
+		return urls;
+	}
+
 	private void _runScheduledRunnable(long delay) {
 		ArgumentCaptor<Runnable> argumentCaptor = ArgumentCaptor.forClass(
 			Runnable.class);
@@ -584,6 +966,67 @@ public class CDNPurgeManagerImplTest {
 		runnable.run();
 	}
 
+	private void _setUpPurgeByURL() throws Exception {
+		Mockito.when(
+			_cdnConfiguration.purgeByURL()
+		).thenReturn(
+			true
+		);
+
+		Mockito.when(
+			_cdnTemplate.getMaxURLsPerRequest()
+		).thenReturn(
+			_MAX_URLS_PER_REQUEST
+		);
+
+		Mockito.when(
+			_cdnTemplate.purgeURLs(
+				Mockito.eq(_cdnConfiguration), Mockito.eq(_CREDENTIAL),
+				Mockito.eq(true), Mockito.any())
+		).thenReturn(
+			200
+		);
+
+		Company company = Mockito.mock(Company.class);
+
+		Mockito.when(
+			company.getVirtualHostname()
+		).thenReturn(
+			"company.example.com"
+		);
+
+		Mockito.when(
+			_companyLocalService.getCompany(_COMPANY_ID)
+		).thenReturn(
+			company
+		);
+
+		Mockito.when(
+			_portal.getI18nPathLanguageId(LocaleUtil.SPAIN, "es_ES")
+		).thenReturn(
+			"es"
+		);
+
+		Mockito.when(
+			_portal.getI18nPathLanguageId(LocaleUtil.US, "en_US")
+		).thenReturn(
+			"en"
+		);
+
+		Mockito.when(
+			_portal.getPathFriendlyURLPublic()
+		).thenReturn(
+			"/web"
+		);
+
+		Mockito.when(
+			_portal.getPortalURL(
+				Mockito.anyString(), Mockito.anyInt(), Mockito.anyBoolean())
+		).thenAnswer(
+			invocation -> "https://" + invocation.getArgument(0)
+		);
+	}
+
 	private static final String _CACHE_TAG_NAMESPACE =
 		RandomTestUtil.randomString();
 
@@ -592,6 +1035,8 @@ public class CDNPurgeManagerImplTest {
 	private static final long _COMPANY_ID = RandomTestUtil.randomLong();
 
 	private static final String _CREDENTIAL = RandomTestUtil.randomString();
+
+	private static final int _MAX_URLS_PER_REQUEST = 3;
 
 	private static final String _TEMPLATE_KEY = RandomTestUtil.randomString();
 
@@ -607,6 +1052,8 @@ public class CDNPurgeManagerImplTest {
 	private final CDNPurgeManagerImpl _cdnPurgeManagerImpl =
 		new CDNPurgeManagerImpl();
 	private final CDNTemplate _cdnTemplate = Mockito.mock(CDNTemplate.class);
+	private final CompanyLocalService _companyLocalService = Mockito.mock(
+		CompanyLocalService.class);
 	private final ConfigurationProvider _configurationProvider = Mockito.mock(
 		ConfigurationProvider.class);
 	private final MockedStatic<FeatureFlagManagerUtil>
@@ -614,6 +1061,13 @@ public class CDNPurgeManagerImplTest {
 			FeatureFlagManagerUtil.class);
 	private final GroupLocalService _groupLocalService = Mockito.mock(
 		GroupLocalService.class);
+	private final Language _language = Mockito.mock(Language.class);
+	private final LayoutDisplayPageProviderRegistry
+		_layoutDisplayPageProviderRegistry = Mockito.mock(
+			LayoutDisplayPageProviderRegistry.class);
+	private final LayoutLocalService _layoutLocalService = Mockito.mock(
+		LayoutLocalService.class);
+	private final Portal _portal = Mockito.mock(Portal.class);
 	private final ScheduledExecutorService _scheduledExecutorService =
 		Mockito.mock(ScheduledExecutorService.class);
 	private final ServiceTrackerMap<String, CDNTemplate> _serviceTrackerMap =

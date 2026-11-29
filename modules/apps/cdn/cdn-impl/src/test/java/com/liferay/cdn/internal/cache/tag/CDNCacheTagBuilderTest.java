@@ -15,6 +15,7 @@ import com.liferay.portal.test.rule.LiferayUnitTestRule;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 
 import org.junit.Assert;
 import org.junit.ClassRule;
@@ -62,6 +63,50 @@ public class CDNCacheTagBuilderTest {
 					cacheTagNamespace, "l", groupId, "-", classNameId),
 				cacheTagNamespace + "x" + groupId),
 			new ArrayList<>(cdnCacheTagBuilder.build()));
+	}
+
+	@Test
+	public void testGetClassPKsAndGroupId() {
+		String cacheTagNamespace = RandomTestUtil.randomString();
+
+		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
+			cacheTagNamespace);
+
+		long companyId = RandomTestUtil.randomLong();
+		long groupId = RandomTestUtil.randomLong();
+		long plid = RandomTestUtil.randomLong();
+
+		Assert.assertEquals(
+			Collections.singletonMap(Company.class.getName(), companyId),
+			cdnCacheTagBuilder.getClassPKs(
+				cacheTagNamespace + "c" + companyId));
+		Assert.assertEquals(
+			Collections.singletonMap(Layout.class.getName(), plid),
+			cdnCacheTagBuilder.getClassPKs(cacheTagNamespace + "p" + plid));
+		Assert.assertEquals(
+			Collections.emptyMap(),
+			cdnCacheTagBuilder.getClassPKs(
+				StringBundler.concat(
+					cacheTagNamespace, "l", groupId, "-",
+					RandomTestUtil.randomLong())));
+		Assert.assertEquals(
+			Collections.emptyMap(), cdnCacheTagBuilder.getClassPKs("p" + plid));
+
+		Assert.assertEquals(
+			groupId,
+			cdnCacheTagBuilder.getGroupId(
+				StringBundler.concat(
+					cacheTagNamespace, "l", groupId, "-",
+					RandomTestUtil.randomLong())));
+		Assert.assertEquals(
+			groupId,
+			cdnCacheTagBuilder.getGroupId(cacheTagNamespace + "s" + groupId));
+		Assert.assertEquals(
+			groupId,
+			cdnCacheTagBuilder.getGroupId(cacheTagNamespace + "x" + groupId));
+		Assert.assertEquals(
+			0, cdnCacheTagBuilder.getGroupId(cacheTagNamespace + "p" + plid));
+		Assert.assertEquals(0, cdnCacheTagBuilder.getGroupId("s" + groupId));
 	}
 
 }

@@ -77,6 +77,12 @@ public interface CDNConfiguration {
 	public String endpoint();
 
 	@Meta.AD(
+		deflt = "false", description = "cdn-purge-by-url-help",
+		name = "purge-by-url", required = false
+	)
+	public boolean purgeByURL();
+
+	@Meta.AD(
 		description = "cdn-service-id-help", name = "service-id",
 		required = false
 	)

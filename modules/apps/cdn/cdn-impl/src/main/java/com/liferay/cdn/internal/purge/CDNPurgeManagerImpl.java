@@ -10,26 +10,42 @@ import com.liferay.cdn.internal.cache.tag.CDNCacheTagBuilder;
 import com.liferay.cdn.purge.CDNPurgeManager;
 import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.cdn.template.CDNTemplateRegistry;
+import com.liferay.info.item.InfoItemReference;
+import com.liferay.layout.display.page.LayoutDisplayPageObjectProvider;
+import com.liferay.layout.display.page.LayoutDisplayPageProvider;
+import com.liferay.layout.display.page.LayoutDisplayPageProviderRegistry;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMapFactory;
 import com.liferay.petra.function.UnsafeRunnable;
 import com.liferay.petra.lang.CentralizedThreadLocal;
 import com.liferay.petra.string.StringBundler;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.kernel.cache.thread.local.Lifecycle;
 import com.liferay.portal.kernel.cache.thread.local.ThreadLocalCacheManager;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.model.LayoutSet;
 import com.liferay.portal.kernel.module.configuration.ConfigurationException;
+import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.transaction.TransactionCallbackUtil;
+import com.liferay.portal.kernel.util.Http;
 import com.liferay.portal.kernel.util.ListUtil;
+import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.NamedThreadFactory;
+import com.liferay.portal.kernel.util.Portal;
+import com.liferay.portal.kernel.util.PropsKeys;
+import com.liferay.portal.kernel.util.PropsUtil;
+import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.security.key.secret.SecretResolverUtil;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -42,6 +58,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -196,7 +213,177 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		}
 	}
 
-	private void _flush(long companyId) throws ConfigurationException {
+	private void _addLayoutURLs(long companyId, Layout layout, Set<String> urls)
+		throws PortalException {
+
+		if (layout.isDraftLayout() || layout.isPrivateLayout() ||
+			layout.isSystem()) {
+
+			return;
+		}
+
+		_addURLs(
+			companyId, layout.getGroupId(), layout.getFriendlyURLMap(),
+			layout.getFriendlyURL(), urls);
+
+		if (layout.getPlid() == _layoutLocalService.getDefaultPlid(
+				layout.getGroupId(), false)) {
+
+			_addURLs(
+				companyId, layout.getGroupId(), Collections.emptyMap(),
+				StringPool.SLASH, urls);
+		}
+	}
+
+	private void _addURL(String portalURL, String path, Set<String> urls) {
+		if ((path.length() > 1) && path.endsWith(StringPool.SLASH)) {
+			path = path.substring(0, path.length() - 1);
+		}
+
+		urls.add(portalURL + path);
+	}
+
+	private void _addURLs(
+			long companyId, long groupId, Map<Locale, String> paths,
+			String defaultPath, Set<String> urls)
+		throws PortalException {
+
+		Group group = _groupLocalService.fetchGroup(groupId);
+
+		if (group == null) {
+			return;
+		}
+
+		LayoutSet layoutSet = group.getPublicLayoutSet();
+
+		if (layoutSet == null) {
+			return;
+		}
+
+		Set<Locale> locales = _language.getAvailableLocales(groupId);
+
+		Map<String, String> virtualHostnames = layoutSet.getVirtualHostnames();
+
+		for (String virtualHostname : virtualHostnames.keySet()) {
+			_addURLs(
+				defaultPath, locales, paths, _getPortalURL(virtualHostname),
+				StringPool.BLANK, urls);
+		}
+
+		if (!virtualHostnames.isEmpty()) {
+			return;
+		}
+
+		Company company = _companyLocalService.getCompany(companyId);
+
+		String portalURL = _getPortalURL(company.getVirtualHostname());
+
+		_addURLs(
+			defaultPath, locales, paths, portalURL,
+			_portal.getPathFriendlyURLPublic() + group.getFriendlyURL(), urls);
+
+		if (Validator.isNotNull(
+				layoutSet.getCompanyFallbackVirtualHostname())) {
+
+			_addURLs(
+				defaultPath, locales, paths, portalURL, StringPool.BLANK, urls);
+		}
+	}
+
+	private void _addURLs(
+			String className, long classPK, long companyId, Set<Long> groupIds,
+			Set<String> urls)
+		throws PortalException {
+
+		if (className.equals(Layout.class.getName())) {
+			Layout layout = _layoutLocalService.fetchLayout(classPK);
+
+			if (layout == null) {
+				return;
+			}
+
+			if (layout.isSystem() && !layout.isDraftLayout()) {
+				groupIds.add(layout.getGroupId());
+
+				return;
+			}
+
+			_addLayoutURLs(companyId, layout, urls);
+
+			return;
+		}
+
+		LayoutDisplayPageProvider<?> layoutDisplayPageProvider =
+			_layoutDisplayPageProviderRegistry.
+				getLayoutDisplayPageProviderByClassName(companyId, className);
+
+		if (layoutDisplayPageProvider == null) {
+			return;
+		}
+
+		LayoutDisplayPageObjectProvider<?> layoutDisplayPageObjectProvider =
+			layoutDisplayPageProvider.getLayoutDisplayPageObjectProvider(
+				new InfoItemReference(className, classPK));
+
+		if (layoutDisplayPageObjectProvider == null) {
+			return;
+		}
+
+		Map<Locale, String> paths = new HashMap<>();
+
+		for (Locale locale :
+				_language.getAvailableLocales(
+					layoutDisplayPageObjectProvider.getGroupId())) {
+
+			String urlTitle = layoutDisplayPageObjectProvider.getURLTitle(
+				locale);
+
+			if (Validator.isNull(urlTitle)) {
+				continue;
+			}
+
+			paths.put(
+				locale, layoutDisplayPageProvider.getURLSeparator() + urlTitle);
+		}
+
+		_addURLs(
+			companyId, layoutDisplayPageObjectProvider.getGroupId(), paths,
+			null, urls);
+	}
+
+	private void _addURLs(
+		String defaultPath, Set<Locale> locales, Map<Locale, String> paths,
+		String portalURL, String sitePath, Set<String> urls) {
+
+		Set<String> unprefixedPaths = new LinkedHashSet<>(paths.values());
+
+		if (defaultPath != null) {
+			unprefixedPaths.add(defaultPath);
+		}
+
+		for (String path : unprefixedPaths) {
+			_addURL(portalURL, sitePath + path, urls);
+		}
+
+		for (Locale locale : locales) {
+			String path = paths.getOrDefault(locale, defaultPath);
+
+			if (path == null) {
+				continue;
+			}
+
+			_addURL(
+				portalURL,
+				StringBundler.concat(
+					StringPool.SLASH,
+					_portal.getI18nPathLanguageId(
+						locale, LocaleUtil.toLanguageId(locale)),
+					sitePath, path),
+				urls);
+		}
+	}
+
+	private void _flush(long companyId) throws PortalException {
 		Map<Long, Set<String>> cacheTagsMap = null;
 		boolean purgeAll = false;
 
@@ -212,10 +399,37 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			return;
 		}
 
+		CDNConfiguration cdnConfiguration = _getCDNConfiguration(companyId);
+
+		List<String> urls = null;
+
+		if (!purgeAll && cdnConfiguration.purgeByURL()) {
+			urls = _getURLs(
+				cacheTagsMap, cdnConfiguration.cacheTagNamespace(), companyId,
+				cdnTemplate.getMaxURLsPerRequest() * _MAX_URL_REQUESTS);
+
+			if (urls == null) {
+				purgeAll = true;
+			}
+		}
+
 		if (purgeAll) {
 			_send(
 				0, Collections.emptyList(), companyId, true,
-				cdnTemplate.getKey());
+				cdnTemplate.getKey(), Collections.emptyList());
+
+			return;
+		}
+
+		if (urls != null) {
+			int maxURLsPerRequest = cdnTemplate.getMaxURLsPerRequest();
+
+			for (int i = 0; i < urls.size(); i += maxURLsPerRequest) {
+				_send(
+					0, Collections.emptyList(), companyId, false,
+					cdnTemplate.getKey(),
+					ListUtil.subList(urls, i, i + maxURLsPerRequest));
+			}
 
 			return;
 		}
@@ -229,7 +443,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 			_send(
 				0,
 				ListUtil.subList(cacheTagsList, i, i + maxCacheTagsPerRequest),
-				companyId, false, cdnTemplate.getKey());
+				companyId, false, cdnTemplate.getKey(),
+				Collections.emptyList());
 		}
 	}
 
@@ -284,6 +499,85 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		cacheTags.addAll(cdnCacheTagBuilder.build());
 
 		return new ArrayList<>(cacheTags);
+	}
+
+	private String _getPortalURL(String hostname) {
+		boolean secure = Http.HTTPS.equals(
+			PropsUtil.get(PropsKeys.WEB_SERVER_PROTOCOL));
+
+		return _portal.getPortalURL(
+			hostname, _portal.getPortalServerPort(secure), secure);
+	}
+
+	private List<String> _getURLs(
+			Map<Long, Set<String>> cacheTagsMap, String cacheTagNamespace,
+			long companyId, int maxURLs)
+		throws PortalException {
+
+		CDNCacheTagBuilder cdnCacheTagBuilder = new CDNCacheTagBuilder(
+			cacheTagNamespace);
+		Set<Long> groupIds = new LinkedHashSet<>();
+		Set<String> urls = new LinkedHashSet<>();
+
+		for (Map.Entry<Long, Set<String>> entry : cacheTagsMap.entrySet()) {
+			for (String cacheTag : entry.getValue()) {
+				long groupId = cdnCacheTagBuilder.getGroupId(cacheTag);
+
+				if (groupId > 0) {
+					groupIds.add(groupId);
+
+					continue;
+				}
+
+				Map<String, Long> classPKs = cdnCacheTagBuilder.getClassPKs(
+					cacheTag);
+
+				if (classPKs.containsKey(Company.class.getName()) ||
+					(classPKs.isEmpty() && (entry.getKey() == 0))) {
+
+					return null;
+				}
+
+				if (classPKs.isEmpty()) {
+					groupIds.add(entry.getKey());
+				}
+
+				for (Map.Entry<String, Long> classPKEntry :
+						classPKs.entrySet()) {
+
+					_addURLs(
+						classPKEntry.getKey(), classPKEntry.getValue(),
+						companyId, groupIds, urls);
+				}
+			}
+		}
+
+		for (long groupId : groupIds) {
+			Group group = _groupLocalService.fetchGroup(groupId);
+
+			if (group == null) {
+				continue;
+			}
+
+			if (group.isCompany() || group.isDepot() ||
+				(_layoutLocalService.getLayoutsCount(groupId, false) >
+					maxURLs)) {
+
+				return null;
+			}
+
+			for (Layout layout :
+					_layoutLocalService.getLayouts(groupId, false)) {
+
+				_addLayoutURLs(companyId, layout, urls);
+			}
+		}
+
+		if (urls.size() > maxURLs) {
+			return null;
+		}
+
+		return new ArrayList<>(urls);
 	}
 
 	private boolean _isStagingGroup(long groupId) {
@@ -343,7 +637,7 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _send(
 			int attempt, List<String> cacheTags, long companyId,
-			boolean purgeAll, String templateKey)
+			boolean purgeAll, String templateKey, List<String> urls)
 		throws ConfigurationException {
 
 		CDNConfiguration cdnConfiguration = _getCDNConfiguration(companyId);
@@ -364,7 +658,8 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		}
 
 		String message = StringBundler.concat(
-			"Unable to purge ", purgeAll ? "everything" : cacheTags,
+			"Unable to purge ",
+			purgeAll ? "everything" : ListUtil.concat(cacheTags, urls),
 			" from the CDN of company ", companyId);
 
 		try {
@@ -377,10 +672,15 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 				status = cdnTemplate.purgeAll(
 					cdnConfiguration, credential, cdnConfiguration.softPurge());
 			}
-			else {
+			else if (urls.isEmpty()) {
 				status = cdnTemplate.purgeCacheTags(
 					cacheTags, cdnConfiguration, credential,
 					cdnConfiguration.softPurge());
+			}
+			else {
+				status = cdnTemplate.purgeURLs(
+					cdnConfiguration, credential, cdnConfiguration.softPurge(),
+					urls);
 			}
 
 			if ((status >= HttpServletResponse.SC_OK) &&
@@ -423,8 +723,11 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		_schedule(
 			delay,
 			() -> _send(
-				attempt + 1, cacheTags, companyId, purgeAll, templateKey));
+				attempt + 1, cacheTags, companyId, purgeAll, templateKey,
+				urls));
 	}
+
+	private static final int _MAX_URL_REQUESTS = 100;
 
 	private static final int _RETRY_COUNT_MAX = 3;
 
@@ -442,10 +745,26 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 	private CDNTemplateRegistry _cdnTemplateRegistry;
 
 	@Reference
+	private CompanyLocalService _companyLocalService;
+
+	@Reference
 	private ConfigurationProvider _configurationProvider;
 
 	@Reference
 	private GroupLocalService _groupLocalService;
+
+	@Reference
+	private Language _language;
+
+	@Reference
+	private LayoutDisplayPageProviderRegistry
+		_layoutDisplayPageProviderRegistry;
+
+	@Reference
+	private LayoutLocalService _layoutLocalService;
+
+	@Reference
+	private Portal _portal;
 
 	private final Set<Long> _purgeAllCompanyIds = new HashSet<>();
 	private ScheduledExecutorService _scheduledExecutorService;
