@@ -43,6 +43,7 @@ import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.NamedThreadFactory;
 import com.liferay.portal.kernel.util.Portal;
+import com.liferay.portal.kernel.util.PrefsProps;
 import com.liferay.portal.kernel.util.PropsKeys;
 import com.liferay.portal.kernel.util.PropsUtil;
 import com.liferay.portal.kernel.util.Validator;
@@ -299,21 +300,24 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 		Map<String, String> virtualHostnames = layoutSet.getVirtualHostnames();
 
-		for (String virtualHostname : virtualHostnames.keySet()) {
+		for (Map.Entry<String, String> entry : virtualHostnames.entrySet()) {
 			_addURLs(
-				defaultPath, locales, paths, _getPortalURL(virtualHostname),
-				StringPool.BLANK, urls);
+				defaultPath, locales, paths, _getPortalURL(entry.getKey()),
+				StringPool.BLANK, urls,
+				_getVirtualHostLocale(companyId, groupId, entry.getValue()));
 		}
 
 		for (String virtualHostname :
 				virtualHostnamesMap.getOrDefault(
 					groupId, Collections.emptySet())) {
 
-			if (!virtualHostnames.containsKey(virtualHostname)) {
-				_addURLs(
-					defaultPath, locales, paths, _getPortalURL(virtualHostname),
-					StringPool.BLANK, urls);
+			if (virtualHostnames.containsKey(virtualHostname)) {
+				continue;
 			}
+
+			_addURLs(
+				defaultPath, locales, paths, _getPortalURL(virtualHostname),
+				StringPool.BLANK, urls, null);
 		}
 
 		if (!virtualHostnames.isEmpty()) {
@@ -326,13 +330,15 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 		_addURLs(
 			defaultPath, locales, paths, portalURL,
-			_portal.getPathFriendlyURLPublic() + group.getFriendlyURL(), urls);
+			_portal.getPathFriendlyURLPublic() + group.getFriendlyURL(), urls,
+			null);
 
 		if (Validator.isNotNull(
 				layoutSet.getCompanyFallbackVirtualHostname())) {
 
 			_addURLs(
-				defaultPath, locales, paths, portalURL, StringPool.BLANK, urls);
+				defaultPath, locales, paths, portalURL, StringPool.BLANK, urls,
+				null);
 		}
 	}
 
@@ -399,12 +405,21 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	private void _addURLs(
 		String defaultPath, Set<Locale> locales, Map<Locale, String> paths,
-		String portalURL, String sitePath, Set<String> urls) {
+		String portalURL, String sitePath, Set<String> urls,
+		Locale virtualHostLocale) {
 
-		Set<String> unprefixedPaths = new LinkedHashSet<>(paths.values());
+		Set<String> unprefixedPaths = new LinkedHashSet<>();
 
-		if (defaultPath != null) {
-			unprefixedPaths.add(defaultPath);
+		if (virtualHostLocale != null) {
+			unprefixedPaths.add(
+				paths.getOrDefault(virtualHostLocale, defaultPath));
+		}
+		else {
+			unprefixedPaths.addAll(paths.values());
+
+			if (defaultPath != null) {
+				unprefixedPaths.add(defaultPath);
+			}
 		}
 
 		for (String path : unprefixedPaths) {
@@ -641,6 +656,22 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 		return new ArrayList<>(urls);
 	}
 
+	private Locale _getVirtualHostLocale(
+		long companyId, long groupId, String languageId) {
+
+		int localePrependFriendlyURLStyle = _prefsProps.getInteger(
+			companyId, PropsKeys.LOCALE_PREPEND_FRIENDLY_URL_STYLE);
+
+		if ((localePrependFriendlyURLStyle != 0) ||
+			Validator.isNull(languageId) ||
+			!_language.isAvailableLocale(groupId, languageId)) {
+
+			return null;
+		}
+
+		return LocaleUtil.fromLanguageId(languageId, false);
+	}
+
 	private boolean _isStagingGroup(long groupId) {
 		Group group = _groupLocalService.fetchGroup(groupId);
 
@@ -832,6 +863,9 @@ public class CDNPurgeManagerImpl implements CDNPurgeManager {
 
 	@Reference
 	private Portal _portal;
+
+	@Reference
+	private PrefsProps _prefsProps;
 
 	private final Set<Long> _purgeAllCompanyIds = new HashSet<>();
 	private ScheduledExecutorService _scheduledExecutorService;

@@ -35,7 +35,10 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
+import com.liferay.portal.kernel.util.PrefsProps;
+import com.liferay.portal.kernel.util.PropsKeys;
 import com.liferay.portal.kernel.util.SetUtil;
+import com.liferay.portal.kernel.util.TreeMapBuilder;
 import com.liferay.portal.test.rule.LiferayUnitTestRule;
 
 import java.io.IOException;
@@ -177,6 +180,8 @@ public class CDNPurgeManagerImplTest {
 			_cdnPurgeManagerImpl, "_layoutLocalService", _layoutLocalService);
 		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_portal", _portal);
+		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_prefsProps", _prefsProps);
 		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_scheduledExecutorService",
 			_scheduledExecutorService);
@@ -628,6 +633,57 @@ public class CDNPurgeManagerImplTest {
 		_cdnPurgeManagerImpl.purge(baseModel, null);
 
 		Mockito.verifyNoInteractions(_scheduledExecutorService);
+	}
+
+	@Test
+	public void testPurgeByURLWithLanguageVirtualHostname() throws Exception {
+		_setUpPurgeByURL();
+
+		long groupId = RandomTestUtil.randomLong();
+
+		Group group = _mockGroup(groupId);
+
+		LayoutSet layoutSet = group.getPublicLayoutSet();
+
+		Mockito.when(
+			layoutSet.getVirtualHostnames()
+		).thenReturn(
+			TreeMapBuilder.put(
+				"es.example.com", "es_ES"
+			).put(
+				"www.example.com", StringPool.BLANK
+			).build()
+		);
+
+		Mockito.when(
+			_language.isAvailableLocale(groupId, "es_ES")
+		).thenReturn(
+			true
+		);
+
+		Layout layout = _mockLayout(groupId, "/page", "/pagina");
+
+		Set<String> urls = SetUtil.fromArray(
+			"https://es.example.com/en/page",
+			"https://es.example.com/es/pagina", "https://es.example.com/pagina",
+			"https://www.example.com/en/page",
+			"https://www.example.com/es/pagina", "https://www.example.com/page",
+			"https://www.example.com/pagina");
+
+		Assert.assertEquals(
+			urls, _purgeByURL(_CACHE_TAG_NAMESPACE + "p" + layout.getPlid()));
+
+		Mockito.when(
+			_prefsProps.getInteger(
+				_COMPANY_ID, PropsKeys.LOCALE_PREPEND_FRIENDLY_URL_STYLE)
+		).thenReturn(
+			1
+		);
+
+		urls.add("https://es.example.com/page");
+
+		Assert.assertEquals(
+			urls, _purgeByURL(_CACHE_TAG_NAMESPACE + "p" + layout.getPlid()));
 	}
 
 	@Test
@@ -1180,6 +1236,7 @@ public class CDNPurgeManagerImplTest {
 	private final LayoutLocalService _layoutLocalService = Mockito.mock(
 		LayoutLocalService.class);
 	private final Portal _portal = Mockito.mock(Portal.class);
+	private final PrefsProps _prefsProps = Mockito.mock(PrefsProps.class);
 	private final ScheduledExecutorService _scheduledExecutorService =
 		Mockito.mock(ScheduledExecutorService.class);
 	private final ServiceTrackerMap<String, CDNTemplate> _serviceTrackerMap =
