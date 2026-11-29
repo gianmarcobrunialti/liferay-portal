@@ -14,6 +14,7 @@ import com.liferay.asset.list.service.AssetListEntryLocalService;
 import com.liferay.asset.list.service.AssetListEntrySegmentsEntryRelLocalService;
 import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
 import com.liferay.asset.publisher.util.AssetPublisherHelper;
+import com.liferay.blogs.model.BlogsEntry;
 import com.liferay.cdn.configuration.CDNConfiguration;
 import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.cdn.template.CDNTemplateRegistry;
@@ -266,6 +267,55 @@ public class CDNLayoutResponseHeaderContributorTest {
 		);
 
 		Assert.assertNull(_contribute(HttpMethods.GET, false));
+	}
+
+	@Test
+	public void testContributeBlogsEntryCacheTags() throws Exception {
+		_mockCacheControlMaxAge();
+
+		long blogsEntryClassNameId = RandomTestUtil.randomLong();
+
+		Mockito.when(
+			_portal.fetchClassName(blogsEntryClassNameId)
+		).thenReturn(
+			BlogsEntry.class.getName()
+		);
+
+		long displayPageEntryId = RandomTestUtil.randomLong();
+
+		_mockHttpServletRequest.setAttribute(
+			LayoutDisplayPageWebKeys.LAYOUT_DISPLAY_PAGE_OBJECT_PROVIDER,
+			_mockLayoutDisplayPageObjectProvider(
+				blogsEntryClassNameId, displayPageEntryId));
+
+		long linkedEntryId = RandomTestUtil.randomLong();
+
+		_mockHttpServletRequest.setAttribute(
+			WebKeys.LINKED_ASSET_ENTRY_IDS,
+			SetUtil.fromArray(
+				_mockAssetEntry(BlogsEntry.class.getName(), linkedEntryId)));
+
+		long mappedEntryId = RandomTestUtil.randomLong();
+
+		_mockFragmentEntryLinks(
+			_PLID,
+			_mockFragmentEntryLink(
+				JSONUtil.put(
+					RandomTestUtil.randomString(),
+					JSONUtil.put(
+						"classNameId", blogsEntryClassNameId
+					).put(
+						"classPK", mappedEntryId
+					))));
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				_getCacheTag("b", displayPageEntryId),
+				_getCacheTag("b", linkedEntryId),
+				_getCacheTag("b", mappedEntryId),
+				_getCacheTag("c", _COMPANY_ID), _getCacheTag("p", _PLID),
+				_getCacheTag("s", _GROUP_ID)),
+			_getCacheTags());
 	}
 
 	@Test
