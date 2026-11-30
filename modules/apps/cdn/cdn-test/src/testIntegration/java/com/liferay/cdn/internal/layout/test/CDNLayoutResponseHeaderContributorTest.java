@@ -6,6 +6,12 @@
 package com.liferay.cdn.internal.layout.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.asset.list.constants.AssetListEntryTypeConstants;
+import com.liferay.asset.list.model.AssetListEntry;
+import com.liferay.asset.list.service.AssetListEntryLocalService;
+import com.liferay.asset.list.service.AssetListEntrySegmentsEntryRelLocalService;
+import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
+import com.liferay.dynamic.data.mapping.constants.DDMPortletKeys;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.io.StreamUtil;
@@ -18,9 +24,11 @@ import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.Base64;
+import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.PortalUtil;
 import com.liferay.portal.kernel.util.SetUtil;
@@ -29,6 +37,7 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
+import com.liferay.segments.model.SegmentsEntry;
 import com.liferay.segments.model.SegmentsExperience;
 import com.liferay.segments.service.SegmentsExperienceLocalService;
 import com.liferay.segments.test.util.SegmentsTestUtil;
@@ -101,7 +110,7 @@ public class CDNLayoutResponseHeaderContributorTest {
 				null, layout, false);
 
 			Assert.assertEquals(
-				Collections.singletonList("max-age=" + _CACHE_CONTROL_MAX_AGE),
+				Collections.singletonList(_CDN_CACHE_CONTROL_HEADER_VALUE),
 				headerFields.get("CDN-Cache-Control"));
 
 			String cookie = _getCookie(headerFields);
@@ -109,7 +118,7 @@ public class CDNLayoutResponseHeaderContributorTest {
 			headerFields = _getHeaderFields(cookie, layout, false);
 
 			Assert.assertEquals(
-				Collections.singletonList("max-age=" + _CACHE_CONTROL_MAX_AGE),
+				Collections.singletonList(_CDN_CACHE_CONTROL_HEADER_VALUE),
 				headerFields.get("CDN-Cache-Control"));
 			Assert.assertNull(headerFields.get("Set-Cookie"));
 
@@ -172,6 +181,37 @@ public class CDNLayoutResponseHeaderContributorTest {
 
 	@FeatureFlag("LPD-107638")
 	@Test
+	public void testContributeWithForms() throws Exception {
+		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		Layout formLayout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		LayoutTestUtil.addPortletToLayout(
+			formLayout, DDMPortletKeys.DYNAMIC_DATA_MAPPING_FORM,
+			HashMapBuilder.put(
+				RandomTestUtil.randomString(),
+				new String[] {RandomTestUtil.randomString()}
+			).build());
+
+		try (CompanyConfigurationTemporarySwapper
+				companyConfigurationTemporarySwapper =
+					_getCompanyConfigurationTemporarySwapper(
+						TestPropsValues.getCompanyId())) {
+
+			Map<String, List<String>> headerFields = _getHeaderFields(
+				null, layout, false);
+
+			Assert.assertNotNull(headerFields.get("CDN-Cache-Control"));
+
+			headerFields = _getHeaderFields(null, formLayout, false);
+
+			Assert.assertNotNull(headerFields.get("Cache-Tag"));
+			Assert.assertNull(headerFields.get("CDN-Cache-Control"));
+		}
+	}
+
+	@FeatureFlag("LPD-107638")
+	@Test
 	public void testContributeWithSegmentsExperiences() throws Exception {
 		Layout layout = LayoutTestUtil.addTypeContentPublishedLayout(
 			_group, RandomTestUtil.randomString(),
@@ -205,6 +245,61 @@ public class CDNLayoutResponseHeaderContributorTest {
 		}
 	}
 
+	@FeatureFlag("LPD-107638")
+	@Test
+	public void testContributeWithSegmentsVariations() throws Exception {
+		AssetListEntry assetListEntry =
+			_assetListEntryLocalService.addAssetListEntry(
+				RandomTestUtil.randomString(), TestPropsValues.getUserId(),
+				_group.getGroupId(), RandomTestUtil.randomString(),
+				AssetListEntryTypeConstants.TYPE_MANUAL,
+				ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		LayoutTestUtil.addPortletToLayout(
+			layout, AssetPublisherPortletKeys.ASSET_PUBLISHER,
+			HashMapBuilder.put(
+				"assetListEntryExternalReferenceCode",
+				new String[] {assetListEntry.getExternalReferenceCode()}
+			).put(
+				"selectionStyle", new String[] {"asset-list"}
+			).build());
+
+		try (CompanyConfigurationTemporarySwapper
+				companyConfigurationTemporarySwapper =
+					_getCompanyConfigurationTemporarySwapper(
+						TestPropsValues.getCompanyId())) {
+
+			Map<String, List<String>> headerFields = _getHeaderFields(
+				null, layout, false);
+
+			Assert.assertNotNull(headerFields.get("CDN-Cache-Control"));
+		}
+
+		SegmentsEntry segmentsEntry = SegmentsTestUtil.addSegmentsEntry(
+			_group.getGroupId());
+
+		_assetListEntrySegmentsEntryRelLocalService.
+			addAssetListEntrySegmentsEntryRel(
+				TestPropsValues.getUserId(), _group.getGroupId(),
+				assetListEntry.getAssetListEntryId(),
+				segmentsEntry.getSegmentsEntryId(), StringPool.BLANK,
+				ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
+
+		try (CompanyConfigurationTemporarySwapper
+				companyConfigurationTemporarySwapper =
+					_getCompanyConfigurationTemporarySwapper(
+						TestPropsValues.getCompanyId())) {
+
+			Map<String, List<String>> headerFields = _getHeaderFields(
+				null, layout, false);
+
+			Assert.assertNotNull(headerFields.get("Cache-Tag"));
+			Assert.assertNull(headerFields.get("CDN-Cache-Control"));
+		}
+	}
+
 	private Set<String> _getCacheTags(Layout layout, boolean signedIn)
 		throws Exception {
 
@@ -228,6 +323,11 @@ public class CDNLayoutResponseHeaderContributorTest {
 			companyId, "com.liferay.cdn.configuration.CDNConfiguration",
 			HashMapDictionaryBuilder.<String, Object>put(
 				"cacheControlMaxAge", _CACHE_CONTROL_MAX_AGE
+			).put(
+				"cacheControlStaleIfError", _CACHE_CONTROL_STALE_IF_ERROR
+			).put(
+				"cacheControlStaleWhileRevalidate",
+				_CACHE_CONTROL_STALE_WHILE_REVALIDATE
 			).put(
 				"emitCacheTags", true
 			).put(
@@ -283,6 +383,25 @@ public class CDNLayoutResponseHeaderContributorTest {
 
 	private static final int _CACHE_CONTROL_MAX_AGE =
 		RandomTestUtil.randomInt();
+
+	private static final int _CACHE_CONTROL_STALE_IF_ERROR =
+		RandomTestUtil.randomInt();
+
+	private static final int _CACHE_CONTROL_STALE_WHILE_REVALIDATE =
+		RandomTestUtil.randomInt();
+
+	private static final String _CDN_CACHE_CONTROL_HEADER_VALUE =
+		StringBundler.concat(
+			"max-age=", _CACHE_CONTROL_MAX_AGE, ", stale-while-revalidate=",
+			_CACHE_CONTROL_STALE_WHILE_REVALIDATE, ", stale-if-error=",
+			_CACHE_CONTROL_STALE_IF_ERROR);
+
+	@Inject
+	private AssetListEntryLocalService _assetListEntryLocalService;
+
+	@Inject
+	private AssetListEntrySegmentsEntryRelLocalService
+		_assetListEntrySegmentsEntryRelLocalService;
 
 	@DeleteAfterTestRun
 	private Group _group;
