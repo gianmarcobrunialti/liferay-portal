@@ -390,6 +390,33 @@ public class CDNModelListenerTest {
 
 	@FeatureFlag("LPD-107638")
 	@Test
+	public void testGroupModelListener() throws Exception {
+		try (CompanyConfigurationTemporarySwapper
+				cdnCompanyConfigurationTemporarySwapper =
+					_getCDNCompanyConfigurationTemporarySwapper()) {
+
+			_group.setActive(false);
+
+			_group = _groupLocalService.updateGroup(_group);
+
+			String siteCacheTag = "lfr-s" + _group.getGroupId();
+
+			_assertPurge(siteCacheTag);
+
+			_group.setActive(true);
+
+			_group = _groupLocalService.updateGroup(_group);
+
+			_assertPurge(siteCacheTag);
+
+			_group = _groupLocalService.updateGroup(_group);
+
+			_assertNoPurge();
+		}
+	}
+
+	@FeatureFlag("LPD-107638")
+	@Test
 	public void testLayoutModelListener() throws Throwable {
 		Layout layout = LayoutTestUtil.addTypeContentPublishedLayout(
 			_group, RandomTestUtil.randomString(),
