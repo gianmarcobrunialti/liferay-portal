@@ -12,6 +12,7 @@ import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
 import com.liferay.cdn.configuration.CDNConfiguration;
 import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.cdn.template.CDNTemplateRegistry;
+import com.liferay.dynamic.data.mapping.constants.DDMPortletKeys;
 import com.liferay.item.selector.criteria.InfoListItemSelectorReturnType;
 import com.liferay.layout.page.template.model.LayoutPageTemplateStructure;
 import com.liferay.layout.page.template.model.LayoutPageTemplateStructureRel;
@@ -368,6 +369,75 @@ public class CDNLayoutResponseHeaderContributorTest {
 		);
 
 		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+	}
+
+	@Test
+	public void testContributeCDNCacheControlHeaderWithForms()
+		throws Exception {
+
+		Mockito.when(
+			_cdnConfiguration.cacheControlMaxAge()
+		).thenReturn(
+			RandomTestUtil.randomInt()
+		);
+
+		PortletPreferences portletPreferences = Mockito.mock(
+			PortletPreferences.class);
+
+		Mockito.when(
+			portletPreferences.getPortletId()
+		).thenReturn(
+			PortletIdCodec.encode(
+				DDMPortletKeys.DYNAMIC_DATA_MAPPING_FORM,
+				RandomTestUtil.randomString())
+		);
+
+		Mockito.when(
+			_portletPreferencesLocalService.getPortletPreferences(
+				PortletKeys.PREFS_OWNER_ID_DEFAULT,
+				PortletKeys.PREFS_OWNER_TYPE_LAYOUT, _PLID)
+		).thenReturn(
+			Collections.singletonList(portletPreferences)
+		);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		Mockito.when(
+			portletPreferences.getPortletId()
+		).thenReturn(
+			RandomTestUtil.randomString()
+		);
+
+		Assert.assertNotNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		long masterLayoutPlid = RandomTestUtil.randomLong();
+
+		Mockito.when(
+			_layout.getMasterLayoutPlid()
+		).thenReturn(
+			masterLayoutPlid
+		);
+
+		String itemId = RandomTestUtil.randomString();
+
+		JSONObject dataJSONObject = JSONUtil.put(
+			"items",
+			JSONUtil.put(
+				itemId,
+				JSONUtil.put("type", LayoutDataItemTypeConstants.TYPE_FORM)));
+
+		_mockLayoutStructure(dataJSONObject, masterLayoutPlid);
+
+		Assert.assertNull(
+			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
+
+		dataJSONObject.put(
+			"deletedItems", JSONUtil.put(JSONUtil.put("itemId", itemId)));
+
+		Assert.assertNotNull(
 			_getCDNCacheControlHeaderValue(new MockHttpServletResponse()));
 	}
 

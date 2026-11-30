@@ -13,6 +13,7 @@ import com.liferay.cdn.configuration.CDNConfiguration;
 import com.liferay.cdn.internal.cache.tag.CDNCacheTagBuilder;
 import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.cdn.template.CDNTemplateRegistry;
+import com.liferay.dynamic.data.mapping.constants.DDMPortletKeys;
 import com.liferay.item.selector.criteria.InfoListItemSelectorReturnType;
 import com.liferay.layout.page.template.model.LayoutPageTemplateStructure;
 import com.liferay.layout.page.template.model.LayoutPageTemplateStructureRel;
@@ -317,11 +318,13 @@ public class CDNLayoutResponseHeaderContributor
 					PortletKeys.PREFS_OWNER_ID_DEFAULT,
 					PortletKeys.PREFS_OWNER_TYPE_LAYOUT, plid)) {
 
-			if (Objects.equals(
-					PortletIdCodec.decodePortletName(
-						portletPreferences.getPortletId()),
+			String portletName = PortletIdCodec.decodePortletName(
+				portletPreferences.getPortletId());
+
+			if (portletName.equals(DDMPortletKeys.DYNAMIC_DATA_MAPPING_FORM) ||
+				(portletName.equals(
 					AssetPublisherPortletKeys.ASSET_PUBLISHER) &&
-				_hasSegmentsVariations(layout, portletPreferences)) {
+				 _hasSegmentsVariations(layout, portletPreferences))) {
 
 				return false;
 			}
@@ -364,10 +367,13 @@ public class CDNLayoutResponseHeaderContributor
 				JSONObject itemJSONObject = itemsJSONObject.getJSONObject(
 					itemId);
 
-				if (!Objects.equals(
-						itemJSONObject.getString("type"),
-						LayoutDataItemTypeConstants.TYPE_COLLECTION)) {
+				String type = itemJSONObject.getString("type");
 
+				if (type.equals(LayoutDataItemTypeConstants.TYPE_FORM)) {
+					return false;
+				}
+
+				if (!type.equals(LayoutDataItemTypeConstants.TYPE_COLLECTION)) {
 					continue;
 				}
 
