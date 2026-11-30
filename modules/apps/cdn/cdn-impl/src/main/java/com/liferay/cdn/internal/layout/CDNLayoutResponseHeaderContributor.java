@@ -10,6 +10,7 @@ import com.liferay.cdn.internal.cache.tag.CDNCacheTagBuilder;
 import com.liferay.cdn.template.CDNTemplate;
 import com.liferay.cdn.template.CDNTemplateRegistry;
 import com.liferay.petra.string.CharPool;
+import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.kernel.change.tracking.CTCollectionThreadLocal;
 import com.liferay.portal.kernel.cookies.constants.CookiesConstants;
@@ -84,7 +85,7 @@ public class CDNLayoutResponseHeaderContributor
 
 			httpServletResponse.setHeader(
 				cdnTemplate.getCDNCacheControlHeaderName(),
-				"max-age=" + cdnConfiguration.cacheControlMaxAge());
+				_getCDNCacheControlHeaderValue(cdnConfiguration));
 		}
 
 		if (!cdnConfiguration.emitCacheTags()) {
@@ -108,6 +109,27 @@ public class CDNLayoutResponseHeaderContributor
 			StringUtil.merge(
 				cdnCacheTagBuilder.build(),
 				cdnTemplate.getCacheTagHeaderSeparator()));
+	}
+
+	private String _getCDNCacheControlHeaderValue(
+		CDNConfiguration cdnConfiguration) {
+
+		StringBundler sb = new StringBundler(6);
+
+		sb.append("max-age=");
+		sb.append(cdnConfiguration.cacheControlMaxAge());
+
+		if (cdnConfiguration.cacheControlStaleWhileRevalidate() > 0) {
+			sb.append(", stale-while-revalidate=");
+			sb.append(cdnConfiguration.cacheControlStaleWhileRevalidate());
+		}
+
+		if (cdnConfiguration.cacheControlStaleIfError() > 0) {
+			sb.append(", stale-if-error=");
+			sb.append(cdnConfiguration.cacheControlStaleIfError());
+		}
+
+		return sb.toString();
 	}
 
 	private boolean _hasCookies(HttpServletResponse httpServletResponse) {
